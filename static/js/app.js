@@ -1,5 +1,5 @@
 // XtendoDJ — lógica de la interfaz
-import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks } from './util.js';
+import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks, SNAPS, MIN_BARS, snap, snapBeats, snapStep, qBars, snapBarsStep } from './util.js';
 import { player } from './player.js';
 import { WaveView } from './waveview.js';
 import { Timeline } from './timeline.js';
@@ -17,8 +17,8 @@ const camelot = (pc, mode) => { const p = mode === 'min' ? (pc + 3) % 12 : pc; r
 const keyName = (pc, mode) => NOTES[pc] + (mode === 'min' ? 'm' : '');
 const camDist = (a, b) => { const na = parseInt(a), nb = parseInt(b); return Math.min((na - nb + 12) % 12, (nb - na + 12) % 12) + (a.slice(-1) === b.slice(-1) ? 0 : 1); };
 
-const q4 = v => Math.round((+v || 0) * 4) / 4;     // compases en cuartos (0.25 = 1 beat)
-const fmtB = v => +(+v).toFixed(2);                 // 2 → "2", 0.5 → "0.5"
+const q4 = qBars;     // compases escritos a mano: se respetan hasta la milésima (el arrastre usa el snap)
+const fmtB = v => +(+v).toFixed(3);                 // 2 → "2", 0.5 → "0.5"
 const T = tid => S.tracks[tid];
 const mainInfo = () => T(S.mainTid).info;
 const shortTitle = tid => { const i = T(tid)?.info; return i ? i.title.slice(0, 22) : '?'; };
@@ -30,8 +30,8 @@ const srcView = new WaveView($('#wave-src'), {
   lanes: STEMS, selectable: true, pps: +$('#zoom').value,
   onClick(t, e) {
     if (e.shiftKey && srcView.sel) {
-      const b = srcView.barAt(t), s = srcView.sel;
-      srcView.sel = { a: srcView.clampBar(Math.min(s.a, b)), b: srcView.clampBar(Math.max(s.b, b + 1)) };
+      const s = srcView.sel, n = srcView.selBetween(t, t);
+      srcView.sel = { a: Math.min(s.a, n.a), b: Math.max(s.b, n.b) };
       updateSelInfo(); srcView.draw(); return;
     }
     S.cursor = t;
@@ -52,7 +52,7 @@ const timeline = new Timeline($('#timeline'), {
     let anchorT = t0 - L.pre;
     if (it.list === 'fx' && fxAlign(item) === 'end') anchorT += it.t1 - it.t0;
     const minBeat = it.list === 'fx' ? -16 : 0;
-    const beat = Math.max(minBeat, Math.round(L.tm.beatAt(anchorT)));
+    const beat = Math.max(minBeat, snapBeats(L.tm.beatAt(anchorT)));
     Object.assign(item, beatToSec(beat, L.st));
     select(it.list, it.index);
     changed();
@@ -69,8 +69,8 @@ function moveMain(it, target, t0) {
     // Mismo lugar: moverlo en el tiempo cambia cuánto se solapa con el bloque anterior
     if (it.prevEnd == null) return;
     const L = layout(), b = blk(it.list, it.index);
-    // ajusta a beats (cuartos de compás)
-    const ov = clamp(Math.round(it.prevEnd - L.tm.beatAt(t0 - L.pre)) / 4, 0, it.prevLen / 4);
+    // se ajusta al snap elegido (Alt = libre)
+    const ov = clamp(snapBeats(it.prevEnd - L.tm.beatAt(t0 - L.pre)) / 4, 0, it.prevLen / 4);
     if (ov === (b.overlap || 0)) return;
     b.overlap = ov;
     S.selected = { list: it.list, index: it.index };
@@ -93,21 +93,22 @@ function resizeItem(it, edge, t) {
   const L = layout(), b = blk(it.list, it.index);
   const beat = L.tm.beatAt(t - L.pre);
   const s = L.tm.beatAt(it.t0 - L.pre), e = L.tm.beatAt(it.t1 - L.pre);
-  // todo se ajusta a beats (cuartos de compás), así nunca se descuadra de la grilla
+  // todo se ajusta al snap elegido (Alt = libre)
+  const st = snapStep() || 0.004;
   if (it.kind === 'fx') {  // efectos generados: cambia la duración
-    b.bars = Math.max(0.25, Math.round((edge === 'left' ? e - beat : beat - s)) / 4);
+    b.bars = Math.max(st / 4, snapBeats(edge === 'left' ? e - beat : beat - s) / 4);
     if (b.kind === 'kickfill') { b.length = clamp(b.bars, 0.25, 4); b.bars = b.length; }
   } else if (edge === 'right') {
-    const nb = Math.max(0.25, Math.round(beat - s) / 4);
+    const nb = Math.max(Math.max(MIN_BARS, st / 4), snapBeats(beat - s) / 4);
     if (b.kind === 'repeat') { b.curve = Math.max(+b.curve || b.bars, nb); b.bars = nb; }  // acortar = cortar la curva
     else if (b.repeat === 1) b.bars = nb;
     else b.repeat = clamp(Math.round(nb / b.bars), 1, 64);
   } else {
-    let d = Math.round(beat - s) / 4;  // compases recortados desde el inicio (negativo = alargar)
+    let d = snapBeats(beat - s) / 4;  // compases recortados desde el inicio (negativo = alargar)
     let shift = 0;
     if (b.repeat === 1) {
       const g = T(b.tid).info.grid;
-      d = clamp(d, g.first_bar - b.start, b.bars - 0.25);
+      d = clamp(d, g.first_bar - b.start, b.bars - MIN_BARS);
       b.start += d; b.bars -= d; shift = d;
     } else {
       const k = clamp(Math.round(d / b.bars), b.repeat - 64, b.repeat - 1);
@@ -135,7 +136,7 @@ function updateSelInfo() {
   const s = srcView.sel, el = $('#sel-info');
   if (!s) { el.textContent = 'Arrastra sobre la onda para seleccionar compases · clic en una sección de colores para seleccionarla · Espacio = play'; return; }
   const n = s.b - s.a;
-  el.innerHTML = `Selección en <b>${esc(shortTitle(S.srcTid))}</b>: <b>compases ${s.a + 1}–${s.b}</b> (${n} c. · ${fmtTime(n * T(S.srcTid).info.grid.bar)}) · Shift+clic para extender`;
+  el.innerHTML = `Selección en <b>${esc(shortTitle(S.srcTid))}</b>: <b>compases ${fmtB(s.a + 1)}–${fmtB(s.b + 1)}</b> (${fmtB(n)} c. · ${fmtTime(n * T(S.srcTid).info.grid.bar)}) · Shift+clic para extender`;
 }
 
 // ------------------------------------------------------------------ bloques
@@ -161,23 +162,23 @@ function clampAll() {
     for (const b of p[list]) {
       const g = T(b.tid).info.grid;
       if (b.kind === 'repeat') {  // bloque «repetición»: solo tiene largo, golpe y posición en la secuencia
-        b.curve = +b.curve ? clamp(q4(b.curve), clamp(q4(b.bars) || 2, 0.25, 16), 16) : null;
-        Object.assign(b, { start: 0, repeat: 1, bars: clamp(q4(b.bars) || 2, 0.25, 16), gain_db: clamp(+b.gain_db || 0, -30, 12),
+        b.curve = +b.curve ? clamp(q4(b.curve), clamp(q4(b.bars) || 2, MIN_BARS, 16), 16) : null;
+        Object.assign(b, { start: 0, repeat: 1, bars: clamp(q4(b.bars) || 2, MIN_BARS, 16), gain_db: clamp(+b.gain_db || 0, -30, 12),
           overlap: Math.max(0, q4(b.overlap)), bar: clamp(Math.round((+b.bar || 0) * 1000) / 1000, g.first_bar, g.n_bars - 1) });
         continue;
       }
-      b.bars = clamp(q4(b.bars) || 1, 0.25, g.n_bars - g.first_bar);
+      b.bars = clamp(q4(b.bars) || 1, MIN_BARS, g.n_bars - g.first_bar);
       b.start = clamp(q4(b.start), g.first_bar, g.n_bars - b.bars);
       b.repeat = clamp(Math.round(b.repeat) || 1, 1, 64);
       b.gain_db = clamp(+b.gain_db || 0, -30, 12);
       b.semis = clamp(Math.round(+b.semis || 0), -12, 12);
       if (b.tempo_to != null) b.tempo_to = clamp(+b.tempo_to, 50, 200);
-      if (list === 'layers') b.at = Math.max(0, Math.round((+b.at || 0) * 4) / 4);
+      if (list === 'layers') b.at = Math.max(0, q4(b.at));
       else b.overlap = Math.max(0, q4(b.overlap));
     }
   }
   for (const f of p.fx) {
-    f.at = Math.round((+f.at || 0) * 4) / 4; f.gain_db = clamp(+f.gain_db || 0, -30, 12); f.bars = clamp(+f.bars || 1, 0.25, 32);
+    f.at = q4(f.at); f.gain_db = clamp(+f.gain_db || 0, -30, 12); f.bars = clamp(+f.bars || 1, MIN_BARS, 32);
     if (f.kind === 'kickfill') {
       if (!S.config.kick_patterns[f.pattern]) f.pattern = S.config.default_kick;
       if (+f.length) f.length = clamp(q4(f.length), 0.25, 4);
@@ -365,8 +366,8 @@ function blockCard(list, i, b) {
       ${b.label && b.label !== ROLE_NAME[list] ? `<span class="chip">${esc(b.label)}</span>` : ''}
       ${other || isLayer ? `<span class="chip track" title="${esc(T(b.tid).info.title)}">${esc(shortTitle(b.tid))}</span>` : ''}
       ${b.overlap ? `<span class="chip ov" title="Entra antes de que termine el bloque anterior y suenan juntos">solapa ${b.overlap} c.</span>` : ''}
-      <span>Compás <input class="b-start" type="number" step="0.25" value="${fmtB(b.start + 1)}" title="Compás de inicio en la canción"></span>
-      <span>largo <input class="b-bars" type="number" min="0.25" step="0.25" value="${fmtB(b.bars)}" title="Compases del loop (admite decimales: 0.5 = medio compás)"></span>
+      <span>Compás <input class="b-start" type="number" step="${snapBarsStep()}" value="${fmtB(b.start + 1)}" title="Compás de inicio en la canción"></span>
+      <span>largo <input class="b-bars" type="number" min="${MIN_BARS}" step="${snapBarsStep()}" value="${fmtB(b.bars)}" title="Compases del loop (admite decimales: 0.5 = medio compás, 0.25 = un beat)"></span>
       <span>× <input class="b-rep" type="number" min="1" max="64" value="${b.repeat}" title="Repeticiones"></span>
       <span class="total">= ${fmtB(b.bars * b.repeat)} c.</span>
       <span class="acts">
@@ -381,7 +382,7 @@ function blockCard(list, i, b) {
     </div>
     ${isLayer ? `<div class="row">
       <span>Suena en <select class="b-sec">${opt(ROLES.map(r => [r, ROLE_NAME[r]]), b.sec)}</select></span>
-      <span>desde el compás <input class="b-at" type="number" step="0.25" min="1" value="${+(b.at + 1).toFixed(2)}" title="Compás dentro de la sección (0.25 = un beat)"></span>
+      <span>desde el compás <input class="b-at" type="number" step="${snapBarsStep()}" min="1" value="${+(b.at + 1).toFixed(2)}" title="Compás dentro de la sección (0.25 = un beat, 0.0625 = una semicorchea)"></span>
     </div>` : ''}
     <details ${advanced ? 'open' : ''}><summary>Efectos y tono</summary>
       <div class="row">
@@ -392,7 +393,7 @@ function blockCard(list, i, b) {
       <div class="row">
         <span title="Reverb y eco: dan ambiente a la voz y su final sigue sonando cuando termina el bloque">Espacio <select class="b-space">${opt(SPACES, b.space || 'none')}</select></span>
         ${hasSpace ? `<select class="b-amt">${opt(AMOUNTS, nearestAmt(b.space_amt))}</select>` : ''}
-        ${canOverlap ? `<span title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="0.25" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
+        ${canOverlap ? `<span title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="${snapBarsStep()}" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
       </div>
       <div class="row">
         <span>Tono <select class="b-semis">${opt(semisOptions(b), b.semis || 0)}</select></span>
@@ -407,7 +408,7 @@ function blockCard(list, i, b) {
   const num = (sel, f) => on(sel, 'change', e => { f(+e.target.value); changed(); });
   num('.b-start', v => {  // si al mover el inicio el bloque se pasa del final del tema, se recorta (el final no se mueve)
     const ns = q4(v - 1), g = T(b.tid).info.grid;
-    if (ns + b.bars > g.n_bars) b.bars = Math.max(0.25, g.n_bars - ns);
+    if (ns + b.bars > g.n_bars) b.bars = Math.max(MIN_BARS, g.n_bars - ns);
     b.start = ns;
   });
   num('.b-bars', v => b.bars = v);
@@ -457,8 +458,8 @@ function repeatBlockCard(list, i, b) {
     <div class="row">
       <button class="icon play ${playing ? 'on' : ''}" title="Escuchar">${playing ? '■' : '▶'}</button>
       <span class="chip rep">⟳ ${esc(REPEAT_NAME[b.direction] || 'Repetición')}</span>
-      <span title="Cuánto ocupa en la intro. Si lo acortas, la curva se corta ahí (no se acelera).">largo <input class="b-bars" type="number" min="0.25" max="16" step="0.25" value="${fmtB(b.bars)}"> c.</span>
-      <span title="Cuánto dura el frenado (o la aceleración) completo">curva <input class="r-curve" type="number" min="0.25" max="16" step="0.25" value="${fmtB(Math.max(+b.curve || 0, b.bars))}"> c.</span>
+      <span title="Cuánto ocupa en la intro. Si lo acortas, la curva se corta ahí (no se acelera).">largo <input class="b-bars" type="number" min="${MIN_BARS}" max="16" step="${snapBarsStep()}" value="${fmtB(b.bars)}"> c.</span>
+      <span title="Cuánto dura el frenado (o la aceleración) completo">curva <input class="r-curve" type="number" min="${MIN_BARS}" max="16" step="${snapBarsStep()}" value="${fmtB(Math.max(+b.curve || 0, b.bars))}"> c.</span>
       ${b.overlap ? `<span class="chip ov">solapa ${b.overlap} c.</span>` : ''}
       <span class="acts">
         <button class="icon up" title="Subir">↑</button><button class="icon down" title="Bajar">↓</button>
@@ -490,7 +491,7 @@ function repeatBlockCard(list, i, b) {
       <div class="row">
         <select class="b-fade">${opt(FADES, b.fade || 'none')}</select>
         <span>Volumen <input class="b-gain" type="number" step="1" value="${b.gain_db || 0}"> dB</span>
-        ${canOverlap ? `<span>Entra <input class="b-ov" type="number" min="0" step="0.25" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
+        ${canOverlap ? `<span>Entra <input class="b-ov" type="number" min="0" step="${snapBarsStep()}" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
       </div>
     </details>`;
   const lst = S.proj[list];
@@ -498,11 +499,11 @@ function repeatBlockCard(list, i, b) {
   const num = (sel, fn) => on(sel, 'change', e => { fn(+e.target.value); changed(); });
   num('.b-gain', v => b.gain_db = v); num('.b-ov', v => b.overlap = v); num('.r-bar', v => b.bar = v - 1);
   on('.b-bars', 'change', e => {  // acortar el largo corta la curva (sin acelerarla); alargarlo más allá la estira
-    const nb = Math.max(0.25, q4(e.target.value));
+    const nb = Math.max(MIN_BARS, q4(e.target.value));
     b.curve = Math.max(+b.curve || b.bars, nb); b.bars = nb; changed();
   });
   on('.r-curve', 'change', e => {
-    const c = Math.max(0.25, q4(e.target.value));
+    const c = Math.max(MIN_BARS, q4(e.target.value));
     if (c < b.bars) b.bars = c;
     b.curve = c; changed();
   });
@@ -545,11 +546,11 @@ function fxCard(i, f) {
     </div>
     <div class="row">
       <span>En <select class="f-sec">${opt(ROLES.map(r => [r, ROLE_NAME[r]]), f.sec)}</select></span>
-      <span>compás <input class="f-at" type="number" step="0.25" value="${+(f.at + 1).toFixed(2)}"></span>
+      <span>compás <input class="f-at" type="number" step="${snapBarsStep()}" value="${+(f.at + 1).toFixed(2)}"></span>
       ${kick ? '<span class="muted small" title="El patrón suena antes y el golpe final cae en este compás">remata ahí</span>'
         : `<select class="f-align" title="Qué parte del sonido cae en esa posición">${opt([['start', 'Empieza ahí'], ['end', 'Termina ahí']], fxAlign(f))}</select>`}
       ${kick ? `<span>Patrón <select class="f-kpat">${opt(Object.entries(S.config.kick_patterns).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, `${id} · ${p.name}${id === S.config.default_kick ? ' (por defecto)' : ''}`]), f.pattern || S.config.default_kick)}</select></span>
-        <span title="Cuántos compases antes del golpe final empieza el remate. Más corto: suena solo el final del patrón; más largo: se agrega el ritmo base adelante.">largo <input class="f-klen" type="number" min="0.25" max="4" step="0.25" value="${fmtB(fill(f))}"> c.</span>`
+        <span title="Cuántos compases antes del golpe final empieza el remate. Más corto: suena solo el final del patrón; más largo: se agrega el ritmo base adelante.">largo <input class="f-klen" type="number" min="0.25" max="4" step="${snapBarsStep()}" value="${fmtB(fill(f))}"> c.</span>`
         : gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>` : ''}
       <span>Vol <input class="f-gain" type="number" step="1" value="${f.gain_db || 0}"> dB</span>
     </div>
@@ -721,9 +722,32 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Space') { e.preventDefault(); if (player.isPlaying('prev') || (S.prevBuf && !player.isPlaying('src') && document.activeElement?.closest?.('.arrangement'))) $('#play-prev').click(); else $('#play-src').click(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+  else if (e.key.toLowerCase() === 'g' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); markOne(e.shiftKey ? 'second' : 'downbeat'); }
+  else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !player.isPlaying('src') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault(); nudgeCursor((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 0.001 : 0.01));
+  }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && S.selected) { S.proj[S.selected.list].splice(S.selected.index, 1); S.selected = null; changed(); }
 });
 $('#undo').onclick = undo; $('#redo').onclick = redo;
+
+// ------------------------------------------------------------------ snap (cuantización)
+// Un solo ajuste para todo: mover, estirar y seleccionar. Mantener Alt = libre mientras tanto.
+function renderSnap() {
+  $$('.snap-sel').forEach(sel => {
+    if (!sel.options.length) sel.innerHTML = SNAPS.map(([id, , name]) => `<option value="${id}">${name}</option>`).join('');
+    sel.value = snap.id;
+  });
+}
+$$('.snap-sel').forEach(sel => sel.onchange = e => {
+  snap.id = e.target.value; store.set('snap', snap.id); renderSnap();
+  if (S.proj) renderAll();   // los campos numéricos cambian de paso
+  toast(snap.id === 'free' ? 'Snap libre: se mueve y estira sin ajustarse a la grilla' : `Snap: ${SNAPS.find(x => x[0] === snap.id)[2].toLowerCase()} · mantén Alt para mover libre`);
+});
+const trackAlt = e => { snap.alt = !!e.altKey; };
+['keydown', 'keyup', 'mousedown', 'mousemove'].forEach(ev => addEventListener(ev, trackAlt, true));
+addEventListener('keyup', e => { if (e.key === 'Alt') e.preventDefault(); });   // que Alt no abra el menú del navegador
+addEventListener('blur', () => { snap.alt = false; });
+renderSnap();
 (function tick() {
   if (S.proj) {
     const ts = player.isPlaying('src') ? player.time() : null;
@@ -826,7 +850,7 @@ function fxWhenOptions() {
   if (S.proj.intro.length && S.proj.song.length) o.push(['song', 'Cuando entra la canción', st.song]);
   const hb = hookBeat();
   if (hb != null) o.push(['hook', 'Coro', hb]);
-  const cb = Math.round(L.tm.beatAt(S.tlCursor));
+  const cb = snapBeats(L.tm.beatAt(S.tlCursor));
   o.push(['cursor', `Cursor (compás ${+(cb / 4 + 1).toFixed(2)})`, cb]);
   return o;
 }
@@ -930,7 +954,7 @@ function wizParts(tid) {
     out.push({ id: 'loop', label: WZ.sec === 'outro' ? 'Loop sugerido para outro' : 'Loop sugerido para intro', name: 'Loop', start: lp.start, bars: lp.bars });
   }
   i.sections.forEach((s, k) => out.push({ id: 's' + k, label: `${s.label} · c.${s.start + 1}–${s.end}`, name: s.label, start: s.start, bars: s.end - s.start }));
-  if (srcView.sel && S.srcTid === tid && Number.isFinite(srcView.sel.a) && Number.isFinite(srcView.sel.b)) out.push({ id: 'sel', label: `Mi selección · c.${srcView.sel.a + 1}–${srcView.sel.b}`, name: 'Selección', start: srcView.sel.a, bars: srcView.sel.b - srcView.sel.a });
+  if (srcView.sel && S.srcTid === tid && Number.isFinite(srcView.sel.a) && Number.isFinite(srcView.sel.b)) out.push({ id: 'sel', label: `Mi selección · c.${fmtB(srcView.sel.a + 1)}–${fmtB(srcView.sel.b + 1)}`, name: 'Selección', start: srcView.sel.a, bars: srcView.sel.b - srcView.sel.a });
   return out;
 }
 function bestShift(tid) {  // transposición más cercana a un tono compatible con la canción principal
@@ -1164,6 +1188,7 @@ async function analyzePath(path, name) {
       await new Promise(r => setTimeout(r, 400));
     }
     if (st.state === 'error') throw new Error(st.message);
+    if (st.rekordbox) setTimeout(() => toast(st.rekordbox), 1500);   // se usó la grilla de rekordbox
     setProgress(true, null, 1, 'Cargando audio…');
     return st.tid;
   } finally { /* el llamador oculta el progreso */ }
@@ -1285,10 +1310,20 @@ function showSource(tid) {
     srcView.setData({ tid, duration: t.info.duration, rate: t.info.peak_rate, grid: t.info.grid, peaks: t.peaks, sections: t.info.sections, hook: t.info.suggest.hook });
     S.cursor = 0;
   }
-  const warn = $('#t-warn'), r = t.info.residual_ms;
-  warn.classList.toggle('hidden', r < 18);
-  warn.textContent = `El tempo de «${t.info.title}» parece variar (desvío ~${Math.round(r)} ms). La grilla puede desalinearse en algunas partes; revisa con 🔔 Clic y ajústala abajo de la onda.`;
   updateSelInfo(); updateMarks(); updateGridBar();
+}
+// aviso de BPM variable (canciones grabadas sin metrónomo, edits antiguos, remixes con cambios de tempo)
+const bpmTxt = v => v.toFixed(1).replace('.', ',');
+function updateTempoWarn() {
+  const t = T(S.srcTid); if (!t) return;
+  const v = t.info.tempo || {}, warn = $('#t-warn'), chip = $('#grid-var');
+  const range = v.hi - v.lo >= 0.15 ? `va entre ${bpmTxt(v.lo)} y ${bpmTxt(v.hi)} BPM` : 'se acelera y se frena de a poco';
+  warn.classList.toggle('hidden', !v.variable); chip.classList.toggle('hidden', !v.variable);
+  if (!v.variable) return;
+  warn.textContent = `«${t.info.title}» tiene BPM variable: ${range} y una grilla fija se llega a correr unos ${Math.round(v.drift_ms)} ms. `
+    + 'Marca el 1 cerca de la parte que vas a usar (por ejemplo la intro) y revisa con 🔔 Clic; más lejos de ese punto los beats pueden no calzar.';
+  chip.textContent = v.hi - v.lo >= 0.15 ? `⚠ BPM variable ${bpmTxt(v.lo)}–${bpmTxt(v.hi)}` : '⚠ BPM variable';
+  chip.title = warn.textContent;
 }
 
 // ------------------------------------------------------------------ grilla manual
@@ -1296,16 +1331,21 @@ function updateGridBar() {
   const g = T(S.srcTid)?.info.grid; if (!g) return;
   $('#grid-bpm').value = g.bpm.toFixed(2);
   const st = $('#grid-state');
-  st.textContent = g.manual ? 'ajustada a mano' : 'automática';
+  st.textContent = g.source === 'rekordbox' ? 'de rekordbox' : g.manual ? 'ajustada a mano' : 'automática';
   st.classList.toggle('manual', !!g.manual);
+  st.classList.toggle('rb', g.source === 'rekordbox');
+  const rb = $('#grid-rb'), info = T(S.srcTid).info;
+  rb.classList.toggle('hidden', !info.rb_available);
+  rb.classList.toggle('on', g.source === 'rekordbox');
+  updateTempoWarn();
 }
 const srcTime = () => (player.isPlaying('src') ? player.time() : S.cursor);
 
-async function gridOp(op, value = 0) {
+async function gridOp(op, value = 0, opts = {}) {
   const tid = S.srcTid, old = T(tid).info.grid;
   const wasPlaying = player.isPlaying('src'), at = srcTime();
   try {
-    const info = await api.postJSON(`/api/track/${tid}/grid`, { op, value });
+    const info = await api.postJSON(`/api/track/${tid}/grid`, { op, value, ...opts });
     Object.assign(T(tid).info, info);
     const g = info.grid;
     Object.assign(srcView.data, { grid: g, sections: info.sections, hook: info.suggest.hook });
@@ -1321,8 +1361,8 @@ async function gridOp(op, value = 0) {
     if (tid === S.mainTid && Math.abs(S.proj.bpm - old.bpm) < 0.02) S.proj.bpm = +g.bpm.toFixed(3);
     if (tid === S.mainTid) renderTrackInfo();
     renderTabs(); updateGridBar();
-    if (info.snapped != null) { S.cursor = info.snapped; }
-    if (wasPlaying) playSrc(at);
+    if (info.snapped != null && !wasPlaying) { S.cursor = info.snapped; }
+    if (wasPlaying) playSrc(player.isPlaying('src') ? player.time() : at);
     changed();
     toast(info.message || `Grilla: ${g.bpm.toFixed(2)} BPM${g.manual ? ' (ajustada a mano)' : ' (automática)'}`);
   } catch (e) { toast(e.message, true); }
@@ -1333,9 +1373,24 @@ $('#shift-l').onclick = () => gridOp('shift', -1);
 $('#shift-r').onclick = () => gridOp('shift', 1);
 $$('[data-nudge]').forEach(b => b.onclick = () => gridOp('nudge', +b.dataset.nudge));
 $('#grid-bpm').onchange = e => gridOp('bpm', +e.target.value);
-$('#grid-here').onclick = () => gridOp('downbeat', srcTime());
-$('#grid-second').onclick = () => gridOp('second', srcTime());
+// Como en rekordbox: marca el «1» justo donde está la línea. En pausa queda exacto; si está sonando,
+// se descuenta la latencia de salida y se ajusta al golpe más cercano (±40 ms) para corregir el dedo.
+function markOne(op) {
+  if (player.isPlaying('src')) {
+    const lat = player.ctx.outputLatency || player.ctx.baseLatency || 0;
+    return gridOp(op, Math.max(0, player.time() - lat), { snap: true, win: 0.04 });
+  }
+  return gridOp(op, S.cursor, { snap: false });
+}
+$('#grid-here').onclick = () => markOne('downbeat');
+$('#grid-second').onclick = () => markOne('second');
+// mover la línea fino con las flechas (en pausa) para dejarla justo al comienzo del bombo
+function nudgeCursor(dt) {
+  const d = T(S.srcTid)?.info.duration; if (!d || player.isPlaying('src')) return;
+  S.cursor = clamp(S.cursor + dt, 0, d); srcView.follow(S.cursor);
+}
 $('#grid-auto').onclick = () => gridOp('auto');
+$('#grid-rb').onclick = () => gridOp('rekordbox');
 
 // ------------------------------------------------------------------ metrónomo (clic en cada beat)
 const metro = { on: false, until: null, src: null };

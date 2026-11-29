@@ -34,9 +34,12 @@ _UP = np.linspace(0, 1, XFADE, dtype=np.float32)
 _DOWN = _UP[::-1].copy()
 
 
+MIN_BARS = 1 / 16   # lo más corto que puede durar un bloque: una semicorchea
+
+
 def beats_of(b):
-    """Largo de un bloque en beats. Los compases admiten cuartos (0.25 = 1 beat), así siempre es entero."""
-    return int(round(float(b["bars"]) * int(b["repeat"]) * 4))
+    """Largo de un bloque en beats (puede ser fraccionario: el snap llega a semicorcheas o es libre)."""
+    return round(float(b["bars"]) * int(b["repeat"]) * 4, 6)
 
 
 def place(main):
@@ -45,7 +48,7 @@ def place(main):
     out, prev_end, prev_len = [], 0, 0
     for i, b in enumerate(main):
         length = beats_of(b)
-        ov = 0 if i == 0 else int(round(min(max(float(b.get("overlap") or 0), 0) * 4, prev_len)))
+        ov = 0 if i == 0 else round(min(max(float(b.get("overlap") or 0), 0) * 4, prev_len), 6)
         start = prev_end - ov
         out.append((b, start, length))
         prev_end, prev_len = start + length, length
@@ -57,16 +60,21 @@ class TempoMap:
     su inicio hasta que entra el siguiente (si se solapan, el siguiente toma el tempo desde ahí)."""
 
     def __init__(self, bpm0, placed):
-        end = max([s + n for _, s, n in placed] or [0])
+        # el tempo cambia beat a beat; los bloques pueden empezar en fracciones de beat, así que cada
+        # uno manda desde el beat entero donde empieza (igual que tempoMap() en util.js)
+        end_f = max([s + n for _, s, n in placed] or [0])
+        end = int(np.ceil(end_f - 1e-9))
         bpms = np.full(end, float(bpm0))
         T = float(bpm0)
         for i, (b, s, n) in enumerate(placed):
-            seg_end = placed[i + 1][1] if i + 1 < len(placed) else end
+            seg_end = placed[i + 1][1] if i + 1 < len(placed) else end_f
             Te = float(b.get("tempo_to") or T)
-            k = np.arange(s, seg_end)
-            bpms[s:seg_end] = T + (Te - T) * np.clip((k - s) / max(1, n), 0, 1)
+            k = np.arange(int(np.floor(s + 1e-9)), int(np.ceil(seg_end - 1e-9)))
+            if len(k):
+                bpms[k] = T + (Te - T) * np.clip((k - s) / max(1, n), 0, 1)
             T = T + (Te - T) * min(1.0, (seg_end - s) / max(1, n))   # tempo con que entra el siguiente
-        self.main_beats = end
+        self.main_beats = end          # beats enteros que cubren la secuencia
+        self.main_end = float(end_f)   # final exacto (puede caer entre beats)
         last = bpms[-1] if end else float(bpm0)
         self.bpm = np.concatenate([bpms, np.full(512, last)])
         self.t = np.concatenate([[0.0], np.cumsum(60.0 / self.bpm)])
@@ -112,9 +120,11 @@ def _render_source(track, stems, start_bar, nbars, out_beat0, tm, semis, quality
     """Compases [start_bar, start_bar+nbars) de la pista ubicados desde el beat de salida `out_beat0`.
     Devuelve (audio que cubre [O0-pre, O1+post], O0)."""
     g = track.grid
-    nb = int(round(nbars * 4))
-    S = (g["g0"] + float(start_bar) * g["bar"] + np.arange(nb + 1) * g["beat"]) * SR
-    O = tm.sample(out_beat0 + np.arange(nb + 1))
+    nb = float(nbars) * 4
+    # puntos de anclaje en cada beat (y en el final exacto, que puede caer entre beats)
+    pts = np.concatenate([np.arange(0, nb - 0.05, 1.0), [nb]])
+    S = (g["g0"] + float(start_bar) * g["bar"] + pts * g["beat"]) * SR
+    O = tm.sample(out_beat0 + pts)
     O0, O1 = int(round(O[0])), int(round(O[-1]))
     n_out = (O1 - O0) + pre + post
     r = np.diff(O) / np.diff(S)
@@ -211,19 +221,20 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
 
     end = b.get("end") or "none"
     if end in ("roll1", "roll2", "roll4"):
-        L = min({"roll1": 1, "roll2": 2, "roll4": 4}[end], total_beats // 4) * 4
-        r0, r1 = beat_pos(total_beats - L), pre + core
-        buf[:, r0:r1] = dsp.roll(buf[:, r0:r1].copy(), beat_len)
+        L = min({"roll1": 1, "roll2": 2, "roll4": 4}[end], int(total_beats // 4)) * 4 or min(4, int(total_beats))
+        if L:
+            r0, r1 = beat_pos(total_beats - L), pre + core
+            buf[:, r0:r1] = dsp.roll(buf[:, r0:r1].copy(), beat_len)
     elif end == "stutter":
-        r0, r1 = beat_pos(total_beats - 1), pre + core
+        r0, r1 = beat_pos(max(0.0, total_beats - 1)), pre + core
         buf[:, r0:r1] = dsp.stutter(buf[:, r0:r1].copy(), beat_len)
     elif end == "silence":
-        r0 = beat_pos(total_beats - 1)
+        r0 = beat_pos(max(0.0, total_beats - 1))
         k = min(256, r0)
         buf[:, r0 - k:r0] *= np.linspace(1, 0, k, dtype=np.float32)
         buf[:, r0:] = 0
     elif end == "echo":
-        r0 = beat_pos(total_beats - 1)
+        r0 = beat_pos(max(0.0, total_beats - 1))
         src = buf[:, r0:pre + core].copy()
         tail = dsp.echo_tail(src, beat_len, int(beat_len * 10))
         extra.append((off + r0, tail))
@@ -384,7 +395,7 @@ def render(project, quality="fast", loop=False):
     placed = place(main)
     tm = TempoMap(project["bpm"], placed)
     starts = section_starts(project, placed)
-    main_end = int(round(tm.sample(tm.main_beats)))
+    main_end = int(round(tm.sample(tm.main_end)))
     pieces, markers = [], []
 
     # Remates de bombo: tramos donde se silencian stems de la canción (y de las capas) mientras suenan

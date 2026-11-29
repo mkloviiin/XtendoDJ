@@ -40,7 +40,8 @@ def encode(x, out_path, fmt, src_path=None, title=None):
         if fmt in ("mp3", "flac"):
             cmd += ["-map", "1:v?", "-c:v", "copy", "-disposition:v", "attached_pic"]
     if fmt == "mp3":
-        cmd += ["-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3"]
+        # sin cabecera Xing/LAME: así todos los decodificadores (rekordbox incluido) leen el mismo comienzo
+        cmd += ["-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3", "-write_xing", "0"]
     elif fmt == "flac":
         cmd += ["-c:a", "flac", "-sample_fmt", "s16"]
     elif fmt == "wav":
@@ -54,6 +55,27 @@ def encode(x, out_path, fmt, src_path=None, title=None):
     if p.returncode != 0:
         raise RuntimeError("Error al exportar: " + p.stderr.decode(errors="replace")[-400:])
     return out_path
+
+
+def measure_lag(x, path):
+    """Segundos que el archivo codificado suena corrido respecto de `x` (el retardo del codificador MP3).
+    Se mide decodificando el archivo y comparando con el original en el tramo más fuerte."""
+    try:
+        y = decode(path)
+    except Exception:
+        return 0.0
+    a, b = x.mean(axis=0), y.mean(axis=0)
+    W, M = SR * 4, 6000
+    n = min(len(a), len(b) - M) - W
+    if n <= 0:
+        return 0.0
+    hop = SR // 2
+    e = [float(np.mean(a[i:i + W] ** 2)) for i in range(0, n, hop)]
+    i0 = int(np.argmax(e)) * hop
+    ref, seg = a[i0:i0 + W], b[i0:i0 + W + M]
+    L = 1 << int(np.ceil(np.log2(len(seg) + len(ref))))
+    c = np.fft.irfft(np.fft.rfft(seg, L) * np.conj(np.fft.rfft(ref, L)), L)[:M]
+    return float(np.argmax(c)) / SR
 
 
 def read_tags(path):

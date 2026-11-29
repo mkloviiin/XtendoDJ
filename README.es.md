@@ -45,8 +45,10 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 - El editor de estructura divide la canción por secciones para quitar, repetir o reordenar partes.
 - La línea de tiempo del resultado tiene carriles Intro / Outro, Canción, Capas y FX. Todos los bloques se arrastran, y con
   doble clic se estiran o acortan desde sus bordes, como en un DAW. Arrastrar un bloque principal cambia su
-  orden, y todos los bloques, capas y efectos se ajustan al beat, así que largos y posiciones como 0,5 o 1,25
-  compases funcionan en todas partes.
+  orden.
+- Un selector de Snap, como en un DAW, define cómo se mueven y estiran los bloques, capas, efectos y la
+  selección sobre la onda (compás, medio compás, beat, medio beat, semicorchea o libre). Con Alt apretado se
+  mueven libres por un momento, y cualquier posición o largo también se puede escribir con decimales.
 - Si hay un proyecto abierto y eliges otra canción en el buscador, la app pregunta si agregarla al proyecto
   actual o empezar uno nuevo.
 - Cada sección tiene un botón "+" con un asistente corto para agregar bloques, capas y efectos, y una guía de
@@ -89,9 +91,14 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 
 ### Grilla manual
 - Un metrónomo suena sobre la canción para verificar la grilla, y también sobre la vista previa del resultado.
-- El primer beat de un compás se fija haciendo clic sobre la onda, y la posición se ajusta al inicio del golpe.
+- Si rekordbox ya analizó una canción, la app usa su grilla la primera vez que la abres, leída directo de los
+  archivos de análisis de rekordbox sin exportar nada. El botón "rekordbox" la vuelve a poner cuando quieras y
+  "Automática" cambia a la detección de la app.
+- El primer beat de un compás se marca como en rekordbox. Dejas la línea sobre el bombo y presionas un botón
+  (o la G), y el 1 queda justo en la línea. Las flechas mueven la línea de a 10 ms o de a 1 ms.
 - BPM exacto a partir de dos downbeats lejanos, BPM manual, mitad y doble de tempo, y desplazamientos de
   2 y 10 ms.
+- Detecta las canciones con tempo variable y muestra un aviso con su rango de BPM.
 
 ### Exportación
 - MP3 320 kbps, WAV o FLAC, con los tags y la carátula del archivo original.
@@ -118,6 +125,12 @@ La grilla se modela como tempo constante. Se ajusta a los beats detectados con u
 corrige cuando el detector alterna entre half-time y tempo normal, y luego se afina midiendo el inicio de unos
 150 golpes del stem de batería. Las rampas de tempo usan Rubber Band en modo tiempo real con compensación de
 latencia calibrada, con un error medido bajo los 3 ms en rampas de 95 a 128 BPM.
+
+Las grillas de rekordbox salen de los archivos `ANLZ0000.DAT` que rekordbox guarda para cada pista analizada
+(la etiqueta PQTZ, documentada por Deep Symmetry). rekordbox decodifica los MP3 con cabecera LAME unos 51 ms
+más tarde que ffmpeg, que descarta el retardo del codificador, así que la app corrige ese desfase al leerlos.
+Los MP3 exportados se escriben sin esa cabecera, y el retardo del codificador se mide en cada exportación y se
+compensa en el XML.
 
 ---
 
@@ -260,25 +273,34 @@ respecto a puntos detectados (loop de intro, loop de outro y coro) y se adaptan 
 ### Ajustar la grilla
 
 1. Activa **Clic** y reproduce. Suena un clic en cada beat, más agudo en el primero de cada compás.
-2. Si el clic no coincide con los bombos, haz clic en la onda sobre un bombo que sea el primer beat de un
-   compás y presiona **El 1 está aquí**. La posición se ajusta sola al inicio del golpe.
-3. Para un BPM exacto, marca otro primer beat lejano (32 a 64 compases después) y presiona
-   **Otro 1 aquí → BPM exacto**.
-4. También puedes escribir el BPM, usar mitad o doble, desplazar la grilla 2 o 10 ms, mover el primer beat
+2. Si el clic no coincide con los bombos, pausa sobre un bombo que sea el primer beat de un compás. Haz
+   clic en la onda para dejar la línea ahí y afínala con las flechas (10 ms, o 1 ms con Shift).
+3. Presiona **Marcar el 1** o la tecla G. El 1 queda exactamente en la línea. Si lo presionas mientras
+   suena, se ajusta al bombo más cercano para corregir el tiempo del dedo.
+4. Para un BPM exacto, deja la línea sobre otro primer beat lejano (32 a 64 compases después) y presiona
+   **Otro 1 → BPM exacto** o Shift + G.
+5. También puedes escribir el BPM, usar mitad o doble, desplazar la grilla 2 o 10 ms, mover el primer beat
    de a un tiempo o volver a la grilla automática.
 
 Con Ctrl y la rueda del mouse se hace zoom sobre la onda y aparece una línea en cada beat. El arreglo se
 conserva al ajustar la grilla.
+
+Cuando una canción tiene tempo variable (grabaciones antiguas, batería en vivo), aparece una etiqueta naranja
+junto a la grilla con su rango de BPM. Una grilla fija no puede seguirla en todas partes, así que conviene
+marcar el 1 cerca de la parte que vas a usar.
 
 ### Atajos de teclado
 
 | Tecla | Acción |
 |---|---|
 | Espacio | Reproducir / pausar |
+| G / Shift + G | Marcar el 1 en la línea / otro 1 para el BPM exacto |
+| Flecha izquierda / derecha | Mover la línea en pausa 10 ms (1 ms con Shift) |
 | Ctrl + Z / Ctrl + Y | Deshacer / rehacer |
 | Supr | Eliminar el elemento seleccionado |
 | Shift + clic en la onda | Extender la selección |
 | Ctrl + rueda | Zoom en la onda o en la línea de tiempo |
+| Alt al arrastrar | Mover o estirar sin snap |
 
 ---
 
@@ -301,9 +323,13 @@ Puedes crear un archivo `settings.json` junto a `server.py`.
 ```json
 {
   "default_outdir": "D:/Musica/Extended",
-  "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"]
+  "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"],
+  "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ"
 }
 ```
+
+`rekordbox_anlz` solo hace falta si rekordbox guarda sus archivos de análisis en otra carpeta que la de
+siempre. Sin rekordbox instalado, la app usa su propia detección de beats.
 
 | Archivo o carpeta | Contenido |
 |---|---|
@@ -343,7 +369,7 @@ de `engine/render.py`.
 ## Limitaciones
 
 - La grilla usa tempo constante, por lo que las canciones con tempo variable (batería en vivo, grabaciones
-  antiguas) se desfasan en algunas partes.
+  antiguas) se desfasan en algunas partes. La app las detecta y muestra un aviso.
 - Demucs puede dejar artefactos, como restos de voz en la batería. En una intro suelen ser sutiles.
 - Estirar el tempo más de un 10 a 15 % o transponer más de 3 o 4 semitonos suena artificial, sobre todo
   en las voces.

@@ -1,5 +1,5 @@
 // Vista de onda de una canción fuente: mezcla + stems + grilla de compases + secciones
-import { SECTION_COLOR } from './util.js';
+import { SECTION_COLOR, snapStep } from './util.js';
 
 export class WaveView {
   constructor(el, opts) {
@@ -42,6 +42,21 @@ export class WaveView {
   barAt(t) { const g = this.data.grid; return Math.floor((t - g.g0) / g.bar); }
   barT(n) { const g = this.data.grid; return g.g0 + n * g.bar; }
   clampBar(n) { const g = this.data.grid; return Math.max(g.first_bar, Math.min(g.n_bars, n)); }
+  posBar(t) { const g = this.data.grid; return (t - g.g0) / g.bar; }   // compás (con decimales) en el tiempo t
+  // ajusta un compás al snap actual (en compases); libre = milésimas
+  snapBar(v, how = 'round') {
+    const s = snapStep() / 4;
+    if (!s) return Math.round(v * 1000) / 1000;
+    return Math[how](v / s + (how === 'floor' ? 1e-9 : how === 'ceil' ? -1e-9 : 0)) * s;
+  }
+  // selección entre dos tiempos, ajustada al snap (siempre de al menos un paso)
+  selBetween(ta, tb) {
+    const a = Math.min(this.posBar(ta), this.posBar(tb)), b = Math.max(this.posBar(ta), this.posBar(tb));
+    const step = snapStep() / 4 || 0.001;
+    let sa = this.snapBar(a, 'floor'), sb = this.snapBar(b, 'ceil');
+    if (sb - sa < step - 1e-9) sb = sa + step;
+    return { a: this.clampBar(sa), b: this.clampBar(sb) };
+  }
   follow(t) { const x = this.tToX(t); if (x > this.w * 0.92 || x < 0) this.scroller.scrollLeft = Math.max(0, t * this.pps - this.w * 0.1); }
   showBars(a, b) { // asegura que los compases [a,b) estén visibles
     const x0 = this.tToX(this.barT(a)), x1 = this.tToX(this.barT(b));
@@ -58,8 +73,7 @@ export class WaveView {
       const x = ev.clientX - rect.left;
       if (Math.abs(x - x0) > 4) moved = true;
       if (moved && this.o.selectable) {
-        const b = this.barAt(this.xToT(x));
-        this.sel = { a: this.clampBar(Math.min(b0, b)), b: this.clampBar(Math.max(b0, b) + 1) };
+        this.sel = this.selBetween(t0, this.xToT(x));
         this.draw(); this.o.onSelecting?.(this.sel);
       }
     };

@@ -64,8 +64,8 @@ def settings():
 # ---------------------------------------------------------------- modelos
 class Block(BaseModel):
     tid: str
-    start: float                                 # compases (admite cuartos: 0.25 = 1 beat)
-    bars: float = Field(ge=0.25, le=512)
+    start: float                                 # compases (admite fracciones: 0.25 = 1 beat, 0.0625 = semicorchea)
+    bars: float = Field(ge=0.0625, le=512)
     repeat: int = Field(1, ge=1, le=64)
     stems: Dict[str, float]
     fade: str = "none"
@@ -85,7 +85,7 @@ class Block(BaseModel):
     hit: float = Field(1.0, gt=0, le=4)
     snap: bool = True
     path: Optional[str] = None
-    curve: Optional[float] = Field(None, ge=0.25, le=16)   # repetición: largo de la curva (si es mayor que el bloque, se corta)
+    curve: Optional[float] = Field(None, ge=0.0625, le=16)   # repetición: largo de la curva (si es mayor que el bloque, se corta)
     anchor: Optional[str] = None
     label: Optional[str] = None
 
@@ -156,6 +156,7 @@ class GridReq(BaseModel):
     op: str          # auto | bpm | mult | nudge | shift | downbeat | second
     value: float = 0
     snap: bool = True
+    win: float = Field(0.07, ge=0.005, le=0.1)   # cuánto puede correrse para caer en el golpe (s)
 
 
 class PathReq(BaseModel):
@@ -201,7 +202,7 @@ def check_project(p: Project):
             check_fx({**b, "kind": "repeat"})
             continue
         g = get_track(b["tid"]).grid
-        if b["start"] < g["first_bar"] or b["start"] + b["bars"] > g["n_bars"]:
+        if b["start"] < g["first_bar"] - 1e-6 or b["start"] + b["bars"] > g["n_bars"] + 1e-6:
             raise HTTPException(400, f"Un bloque está fuera de la canción (compás {b['start'] + 1}).")
     for f in d["fx"]:
         check_fx(f)
@@ -256,6 +257,7 @@ def do_export(d, fmt, outdir, suffix, xml, quality="high"):
     audio.encode(y, out, fmt, src_path=src, title=title)
     xml_path = None
     if xml:
+        lag = audio.measure_lag(y, out) if fmt == "mp3" else 0.0
         cues, num, last = [], 0, None
         for m in info["markers"]:
             if m["lane"] != "main":
@@ -266,7 +268,7 @@ def do_export(d, fmt, outdir, suffix, xml, quality="high"):
             last = m["label"]
             cues.append({"name": m["label"], "time": m["time"], "num": -1, "section": m["role"]})
         xml_path = rekordbox.update(outdir / "rekordbox_extended.xml", out, title, tags["artist"],
-                                    d["bpm"], info["duration"], cues, tempo=info["tempo"])
+                                    d["bpm"], info["duration"], cues, tempo=info["tempo"], offset=lag)
     return {"path": str(out), "xml": str(xml_path) if xml_path else None, "duration": info["duration"]}
 
 
@@ -363,8 +365,9 @@ def analyze(req: PathReq):
     def run():
         try:
             tid = store.analyze(p, lambda pr, msg: jobs[jid].update(progress=pr, message=msg))
-            store.get(tid)
-            jobs[jid].update(state="done", tid=tid, progress=1.0)
+            t = store.get(tid)
+            rb = t.auto_rekordbox(settings().get("rekordbox_anlz"))
+            jobs[jid].update(state="done", tid=tid, progress=1.0, rekordbox=rb_message(rb) if rb else None)
         except Exception as e:
             traceback.print_exc()
             jobs[jid].update(state="error", message=str(e))
@@ -383,7 +386,17 @@ def job(jid: str):
 @app.get("/api/track/{tid}")
 def track(tid: str):
     t = get_track(tid)
-    return {**t.info(), "peaks": store.peaks_of(tid), "peak_rate": 100}
+    return {**t.info(), "peaks": store.peaks_of(tid), "peak_rate": 100,
+            "rb_available": t.rekordbox_available(settings().get("rekordbox_anlz"))}
+
+
+def rb_message(r):
+    msg = f"Grilla de rekordbox: {r['bpm']:.2f} BPM"
+    if r.get("offset_ms"):
+        msg += f" (corregí {r['offset_ms']:.0f} ms por la cabecera del MP3)"
+    if r.get("dynamic"):
+        msg += f" · rekordbox la tiene con tempo variable ({r['bpm_lo']:.1f}–{r['bpm_hi']:.1f}); por ahora se usa su tempo promedio"
+    return msg
 
 
 @app.post("/api/track/{tid}/grid")
@@ -408,10 +421,15 @@ def set_grid(tid: str, req: GridReq):
         t.set_manual(bpm, db + v)
     elif req.op == "shift":
         t.set_manual(bpm, db + v * 60.0 / bpm)
+    elif req.op == "rekordbox":
+        r = t.use_rekordbox(settings().get("rekordbox_anlz"))
+        if r is None:
+            raise HTTPException(404, "rekordbox no tiene analizada esta canción (o no encontré su carpeta de análisis).")
+        msg = rb_message(r)
     elif req.op in ("downbeat", "second"):
         if not 0 <= v <= t.meta["duration"]:
             raise HTTPException(400, "Posición fuera de la canción")
-        snapped = t.snap_onset(v) if req.snap else v
+        snapped = t.snap_onset(v, win=req.win) if req.snap else v
         if req.op == "downbeat":
             t.set_manual(bpm, snapped)
             msg = f"El «1» quedó en {snapped:.3f}s"
@@ -527,7 +545,7 @@ def snippet(req: SnippetReq):
     g = get_track(b["tid"]).grid
     if b["kind"] == "repeat":
         check_fx({**b, "kind": "repeat"})
-    elif b["start"] < g["first_bar"] or b["start"] + b["bars"] > g["n_bars"]:
+    elif b["start"] < g["first_bar"] - 1e-6 or b["start"] + b["bars"] > g["n_bars"] + 1e-6:
         raise HTTPException(400, "Bloque fuera de la canción")
     b.update(repeat=1, fade="none", end="none", tempo_to=None)
     y, _ = render({"bpm": req.bpm, "intro": [b]}, "fast", loop=True)
@@ -575,6 +593,7 @@ def batch(req: BatchReq):
                     jobs[jid]["progress"] = (i + 0.8 * pr) / n
                 tid = store.analyze(Path(it["path"]), cb)
                 t = store.get(tid)
+                t.auto_rekordbox(settings().get("rekordbox_anlz"))
                 proj = templates.apply(t, req.template)
                 proj["master"] = {"normalize": req.normalize, "lufs": req.lufs}
                 it["message"] = "Exportando…"

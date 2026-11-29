@@ -43,8 +43,10 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
   through the "con outro" templates or blocks added by hand.
 - A structure editor splits the song into sections so you can remove, repeat or reorder parts.
 - The output timeline has Intro / Outro, Song, Layers and FX lanes. Every block can be dragged, and a double-click lets you
-  resize it from its edges, as in a DAW. Dragging a main block changes its order, and every block, layer and
-  effect snaps to the beat, so lengths and positions like 0.5 or 1.25 bars work everywhere.
+  resize it from its edges, as in a DAW. Dragging a main block changes its order.
+- A Snap selector, as in a DAW, sets how blocks, layers, effects and the waveform selection move and resize
+  (bar, half bar, beat, half beat, sixteenth or free). Holding Alt moves freely for a moment, and any position
+  or length can also be typed with decimals.
 - If a project is open and you pick another song in the search bar, the app asks whether to add it to the
   current project or start a new one.
 - Each section has a "+" button with a short assistant for adding blocks, layers and effects, and a three-step
@@ -86,8 +88,13 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
 
 ### Manual beat grid
 - A metronome plays over the song to check the grid, and also over the result preview.
-- Set the first beat of a bar by clicking on the waveform. The position snaps to the start of the hit.
+- If rekordbox has already analyzed a song, the app uses its beat grid the first time you open it, read
+  straight from rekordbox's analysis files with no export needed. The "rekordbox" button brings it back at any
+  time, and "Automática" switches to the app's own detection.
+- Mark the first beat of a bar as in rekordbox. Leave the playhead on the kick and press one button (or G), and
+  the 1 lands exactly on the line. The arrow keys move the playhead in 10 ms or 1 ms steps.
 - Exact BPM from two distant downbeats, manual BPM, half and double tempo, and 2 ms or 10 ms nudges.
+- Songs with a variable tempo are detected and show a warning with their BPM range.
 
 ### Export
 - MP3 320 kbps, WAV or FLAC, keeping the tags and cover art of the original file.
@@ -115,6 +122,12 @@ The grid is modeled as a constant tempo. It is fitted to the detected beats with
 corrected when the detector switches between half-time and normal time, and then refined by measuring the
 onset of about 150 hits on the drum stem. Tempo ramps use Rubber Band in real-time mode with calibrated
 latency compensation, with a measured error below 3 ms on ramps from 95 to 128 BPM.
+
+rekordbox grids come from the `ANLZ0000.DAT` files rekordbox keeps for each analyzed track (the PQTZ beat
+grid tag, as documented by Deep Symmetry). MP3 files with a LAME header are decoded about 51 ms later by
+rekordbox than by ffmpeg, which skips the encoder delay, so the app corrects that offset when it reads them.
+Exported MP3 files are written without that header, and the delay of the encoder is measured on each export
+and compensated in the XML.
 
 ---
 
@@ -254,25 +267,33 @@ detected points (intro loop, outro loop and chorus) and adapt to each song.
 ### Adjusting the beat grid
 
 1. Turn on **Clic** and play the song. A click sounds on every beat, with a higher pitch on the first beat of each bar.
-2. If the click does not line up with the kicks, click on the waveform over a kick that is the first beat of
-   a bar and press **El 1 está aquí** ("the 1 is here"). The position snaps to the start of the hit.
-3. For an exact BPM, mark another first beat far away (32 to 64 bars later) and press
-   **Otro 1 aquí → BPM exacto** (another 1 here, exact BPM).
-4. You can also type the BPM, halve or double it, nudge the grid by 2 or 10 ms, move the first beat by one
+2. If the click does not line up with the kicks, pause on a kick that is the first beat of a bar. Click on
+   the waveform to place the playhead and fine-tune it with the arrow keys (10 ms, or 1 ms with Shift).
+3. Press **Marcar el 1** ("mark the 1") or the G key. The 1 lands exactly on the playhead. If you press it
+   while the song is playing, it snaps to the nearest kick to make up for the timing of your finger.
+4. For an exact BPM, leave the playhead on another first beat far away (32 to 64 bars later) and press
+   **Otro 1 → BPM exacto** (another 1, exact BPM) or Shift + G.
+5. You can also type the BPM, halve or double it, nudge the grid by 2 or 10 ms, move the first beat by one
    beat, or go back to the automatic grid.
 
 Ctrl and the mouse wheel zoom into the waveform and show a line on every beat. Your arrangement is kept when
 you adjust the grid.
+
+When a song has a variable tempo (older recordings, live drums), an orange label next to the grid shows its
+BPM range. A constant grid cannot follow it everywhere, so mark the 1 close to the part you will use.
 
 ### Keyboard shortcuts
 
 | Key | Action |
 |---|---|
 | Space | Play / pause |
+| G / Shift + G | Mark the 1 on the playhead / another 1 for an exact BPM |
+| Left / Right arrow | Move the paused playhead by 10 ms (1 ms with Shift) |
 | Ctrl + Z / Ctrl + Y | Undo / redo |
 | Delete | Remove the selected item |
 | Shift + click on the waveform | Extend the selection |
 | Ctrl + mouse wheel | Zoom the waveform or the timeline |
+| Alt while dragging | Move or resize without snapping |
 
 ---
 
@@ -295,9 +316,13 @@ You can create a `settings.json` file next to `server.py`.
 ```json
 {
   "default_outdir": "D:/Music/Extended",
-  "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"]
+  "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"],
+  "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ"
 }
 ```
+
+`rekordbox_anlz` is only needed if rekordbox keeps its analysis files somewhere other than the default
+folder. Without rekordbox installed, the app simply uses its own beat detection.
 
 | File or folder | Contents |
 |---|---|
@@ -337,7 +362,7 @@ The project format, shared by the interface, the templates and the server, is do
 ## Limitations
 
 - The grid uses a constant tempo, so songs with a varying tempo (live drums, older recordings) drift out of
-  sync in some sections.
+  sync in some sections. The app detects them and shows a warning.
 - Demucs can leave artifacts, such as vocal bleed in the drum stem. They are usually subtle in an intro.
 - Stretching the tempo by more than 10 to 15 % or transposing by more than 3 or 4 semitones sounds
   artificial, especially on vocals.

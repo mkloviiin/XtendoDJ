@@ -63,6 +63,7 @@
         <button id="loop-sel" class="btn ghost" title="Repetir la selección">⟲ Loop</button>
         <button id="metro" class="btn ghost" title="Suena un clic en cada beat mientras reproduces (también en la vista previa). Si no cae justo con los bombos, ajusta la grilla.">🔔 Clic</button>
         <span class="grow"></span>
+        <label class="snap" title="A qué se ajusta la selección sobre la onda (y los bloques en el arreglo). Mantén Alt apretado para seleccionar libre.">Snap <select class="snap-sel"></select></label>
         <label class="muted small">Zoom</label>
         <input type="range" id="zoom" min="2" max="400" value="14">
       </div>
@@ -81,9 +82,11 @@
         <button class="mini" id="shift-l" title="El «1» del compás está un beat antes">◀ 1 beat</button>
         <button class="mini" id="shift-r" title="El «1» del compás está un beat después">1 beat ▶</button>
         <span class="gsep"></span>
-        <button class="btn small" id="grid-here" title="Haz clic en la onda justo sobre el bombo que es el «1» de un compás (o presiónalo mientras suena) y la grilla se ancla ahí. Se ajusta solo al inicio exacto del golpe.">📍 El 1 está aquí</button>
-        <button class="btn small" id="grid-second" title="Con el primer «1» ya fijado, haz clic en otro «1» lejos (ej. 32 compases después) y presiona aquí: calcula el BPM exacto entre los dos.">📍 Otro 1 aquí → BPM exacto</button>
-        <button class="btn ghost small" id="grid-auto" title="Volver a la grilla detectada automáticamente">Automática</button>
+        <button class="btn small" id="grid-here" title="Como en rekordbox: deja la línea blanca justo sobre el bombo del «1» y presiona (tecla G). Marca exactamente donde está la línea. En pausa, las flechas ← → mueven la línea 10 ms (con Shift, 1 ms). Si lo presionas mientras suena, se ajusta al golpe más cercano.">📍 Marcar el 1 <kbd>G</kbd></button>
+        <button class="btn small" id="grid-second" title="Con el primer «1» ya marcado, deja la línea sobre otro «1» lejos (ej. 32 compases después) y presiona (Shift+G): calcula el BPM exacto entre los dos.">📍 Otro 1 → BPM exacto <kbd>⇧G</kbd></button>
+        <span id="grid-var" class="gvar hidden"></span>
+        <button class="btn ghost small hidden" id="grid-rb" title="Usar la grilla que tienes en rekordbox para esta canción (la que ajustaste allá). Se usa sola la primera vez que abres una canción que rekordbox ya analizó.">rekordbox</button>
+        <button class="btn ghost small" id="grid-auto" title="Volver a la grilla detectada por la app">Automática</button>
       </div>
       <div id="wave-src"></div>
       <div class="selbar">
@@ -111,6 +114,7 @@
           <button class="btn ghost small hidden" id="tpl-del" title="Borrar plantilla">🗑</button>
         </span>
         <span class="grow"></span>
+        <label class="snap" title="A qué se ajustan los bloques, capas y efectos al moverlos o estirarlos, y la selección sobre la onda. Mantén Alt apretado para moverlos libre.">Snap <select class="snap-sel"></select></label>
         <button class="mini" id="undo" title="Deshacer (Ctrl+Z)">↶</button>
         <button class="mini" id="redo" title="Rehacer (Ctrl+Y)">↷</button>
       </div>

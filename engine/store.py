@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import music
+from . import music, rbgrid
 from .audio import SR, decode, read_tags
 from .dsp import STEMS, peaks
 
@@ -123,13 +123,41 @@ def fit_grid(beats, downbeats):
             break
         mask = new
     residual_ms = float(np.median(np.abs(res[mask])) * 1000)
+    tempo = tempo_drift(b, k, res, p)
     dbs = np.asarray(downbeats, float)
     if len(dbs):
         kd = np.round((dbs - t0) / p).astype(int)
         phase = int(np.bincount(kd % 4, minlength=4).argmax())
     else:
         phase = 0
-    return {"beat": float(p), "t0": float(t0), "phase": phase, "residual_ms": residual_ms}
+    return {"beat": float(p), "t0": float(t0), "phase": phase, "residual_ms": residual_ms, "tempo": tempo}
+
+
+DRIFT_MS = 60    # si la grilla constante se corre más que esto en algún tramo, el tempo es variable
+
+
+def tempo_drift(b, k, res, p):
+    """¿El tempo varía? Compara los beats detectados con la grilla constante: si en alguna parte
+    se van corriendo de a poco (no un golpe suelto), la canción tiene BPM variable.
+    Devuelve el corrimiento máximo (ms), el rango de BPM por tramos y si conviene avisar."""
+    ok = np.abs(res) < 0.25 * p
+    kk, rr, bb = k[ok], res[ok], b[ok]
+    out = {"variable": False, "drift_ms": 0.0, "lo": 60 / p, "hi": 60 / p}
+    if len(kk) < 64:
+        return out
+    W = 32  # mediana móvil de 32 beats: ignora golpes sueltos y deja solo el corrimiento lento
+    sm = np.array([np.median(rr[max(0, i - W // 2):i + W // 2]) for i in range(len(rr))])
+    drift = float((np.percentile(sm, 97) - np.percentile(sm, 3)) * 1000)
+    bpms = []
+    for s in range(0, len(kk) - 64, 16):  # BPM local en tramos de 64 beats (16 compases)
+        sl = slice(s, s + 64)
+        if kk[sl][-1] - kk[sl][0] >= 48:
+            bpms.append(60 / np.polyfit(kk[sl], bb[sl], 1)[0])
+    if bpms:
+        out["lo"], out["hi"] = float(np.percentile(bpms, 5)), float(np.percentile(bpms, 95))
+    out["drift_ms"] = drift
+    out["variable"] = drift > DRIFT_MS
+    return out
 
 
 def make_grid(base, duration, overrides=None):
@@ -150,7 +178,9 @@ def make_grid(base, duration, overrides=None):
     first_bar = -1 if g0 > 0.15 else 0  # compás de anacrusa solo si hay audio real antes del 1er beat
     return {"bpm": 60.0 / p, "beat": p, "bar": bar, "g0": g0, "n_bars": n_bars,
             "first_bar": first_bar, "mult": mult, "shift": shift,
-            "manual": "bpm" in o, "anchor": first_db if "bpm" in o else None}
+            "manual": "bpm" in o, "anchor": first_db if "bpm" in o else None,
+            # de dónde sale: auto (detectada), manual (ajustada en la app) o rekordbox
+            "source": o.get("source") or ("manual" if "bpm" in o else "auto"), "rb": o.get("rb")}
 
 
 def suggest(feat, grid, L=8):
@@ -293,6 +323,38 @@ class Track:
     def set_manual(self, bpm, downbeat):
         self.set_overrides({"bpm": float(bpm), "downbeat": float(downbeat)})
 
+    def use_rekordbox(self, custom=None):
+        """Usa la grilla que rekordbox tiene para esta canción. Devuelve sus datos o None."""
+        r = rbgrid.find(self.meta["path"], self.meta["duration"], custom)
+        if r is None:
+            return None
+        self.set_overrides({"bpm": r["bpm"], "downbeat": r["downbeat"], "source": "rekordbox",
+                            "rb": {k: r[k] for k in ("dynamic", "drift_ms", "bpm_lo", "bpm_hi", "offset_ms")},
+                            "markers": r["markers"]})
+        return r
+
+    def auto_rekordbox(self, custom=None):
+        """La primera vez que se abre una canción: si rekordbox ya tiene su grilla, usarla."""
+        if self.meta.get("rb_checked"):
+            return None
+        self.meta["rb_checked"] = True
+        if self.meta.get("overrides"):
+            (self.dir / "meta.json").write_text(json.dumps(self.meta, indent=1), encoding="utf-8")
+            return None
+        try:
+            r = self.use_rekordbox(custom)
+        except Exception:
+            r = None
+        if r is None:
+            (self.dir / "meta.json").write_text(json.dumps(self.meta, indent=1), encoding="utf-8")
+        return r
+
+    def rekordbox_available(self, custom=None):
+        try:
+            return Path(self.meta["path"]).name.lower() in rbgrid.index(custom)
+        except Exception:
+            return False
+
     def snap_onset(self, t, win=0.07):
         """Inicio exacto del golpe (bombo) más marcado cerca de `t` (±win s)."""
         a, b = max(0, int((t - win) * SR)), min(self.n, int((t + win) * SR))
@@ -312,7 +374,19 @@ class Track:
                 "filename": Path(self.meta["path"]).name, "path": self.meta["path"],
                 "duration": self.meta["duration"], "grid": self.grid, "suggest": self.suggest,
                 "sections": self.sections, "key": self.meta.get("key"),
-                "residual_ms": self.base["residual_ms"]}
+                "residual_ms": self.base["residual_ms"], "tempo": self.tempo_info()}
+
+    def tempo_info(self):
+        """Tempo variable, expresado en el BPM de la grilla actual (por si se usó ×2 o ÷2)."""
+        t = dict(self.base.get("tempo") or {"variable": False, "drift_ms": 0.0})
+        if "lo" in t:
+            r = self.grid["bpm"] / (60.0 / self.base["beat"])
+            r = min((0.5, 1.0, 2.0), key=lambda x: abs(x - r))
+            t["lo"], t["hi"] = t["lo"] * r, t["hi"] * r
+        rb = self.grid.get("rb")
+        if rb and rb.get("dynamic"):   # rekordbox también la analizó con tempo variable
+            t.update(variable=True, lo=rb["bpm_lo"], hi=rb["bpm_hi"], drift_ms=max(t.get("drift_ms", 0), rb["drift_ms"]), rekordbox=True)
+        return t
 
 
 _tracks = OrderedDict()

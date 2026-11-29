@@ -12,8 +12,9 @@ def location(p):
     return "file://localhost/" + quote(s, safe="/:()[]!$&'*+,;=~@")
 
 
-def update(xml_path, audio_path, name, artist, bpm, duration, cues, tempo=None, playlist="XtendoDJ"):
-    """`tempo`: lista de (tiempo_s, bpm, beat_en_compás). Si es None, grilla constante desde 0."""
+def update(xml_path, audio_path, name, artist, bpm, duration, cues, tempo=None, playlist="XtendoDJ", offset=0.0):
+    """`tempo`: lista de (tiempo_s, bpm, beat_en_compás). Si es None, grilla constante desde 0.
+    `offset`: segundos que el archivo exportado suena corrido (retardo del codificador MP3)."""
     xml_path = Path(xml_path)
     audio_path = Path(audio_path)
     if xml_path.exists():
@@ -38,9 +39,9 @@ def update(xml_path, audio_path, name, artist, bpm, duration, cues, tempo=None, 
                       Size=str(audio_path.stat().st_size), TotalTime=str(int(round(duration))),
                       SampleRate="44100", AverageBpm=f"{bpm:.2f}", Location=loc)
     for ts, b, beat in (tempo or [(0.0, bpm, 1)]):
-        ET.SubElement(t, "TEMPO", Inizio=f"{ts:.3f}", Bpm=f"{b:.2f}", Metro="4/4", Battito=str(beat))
+        ET.SubElement(t, "TEMPO", Inizio=f"{ts + offset:.3f}", Bpm=f"{b:.2f}", Metro="4/4", Battito=str(beat))
     for c in cues:
-        attrs = {"Name": c["name"], "Type": "0", "Start": f"{c['time']:.3f}", "Num": str(c["num"])}
+        attrs = {"Name": c["name"], "Type": "0", "Start": f"{c['time'] + offset:.3f}", "Num": str(c["num"])}
         if c["num"] >= 0 and c.get("section") in COLORS:
             r, g, b = COLORS[c["section"]]
             attrs.update(Red=str(r), Green=str(g), Blue=str(b))

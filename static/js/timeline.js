@@ -1,4 +1,5 @@
 // Línea de tiempo del resultado: carriles Principal / Capas / FX / Resultado
+import { snapBeats, snapStep } from './util.js';
 const LANE = { ruler: 22, io: 34, main: 40, layerRow: 24, fxRow: 20, wave: 58, gap: 4, label: 0 };
 const isIO = it => it.kind === 'main' && (it.list === 'intro' || it.list === 'outro');  // carril Intro / Outro
 
@@ -199,6 +200,17 @@ export class Timeline {
       c.beginPath(); c.moveTo(x, LANE.ruler - (mid ? 8 : 4)); c.lineTo(x, H); c.stroke();
       if (n % lab === 0) { c.fillStyle = major ? '#c9d1d9' : '#6e7b8b'; c.fillText(String(n + 1), x + 3, 3); }
     }
+    // beats (y subdivisiones del snap) cuando hay zoom suficiente
+    const beatPx = avgBarPx / 4, sub = snapStep() && snapStep() < 1 ? snapStep() : 1;
+    if (beatPx >= 10) {
+      const k0 = b0 * 4, k1 = b1 * 4, d = beatPx * sub >= 8 ? sub : 1;
+      for (let k = k0; k <= k1; k += d) {
+        if (Math.abs(k % 4) < 1e-9) continue;
+        const x = Math.round(this.tToX(tm.time(k))) + .5, onBeat = Math.abs(k - Math.round(k)) < 1e-9;
+        c.strokeStyle = onBeat ? '#ffffff10' : '#ffffff07';
+        c.beginPath(); c.moveTo(x, LANE.ruler - (onBeat ? 3 : 1)); c.lineTo(x, H); c.stroke();
+      }
+    }
     // cambios de tempo
     let lastBpm = null, lastX = -999;
     c.fillStyle = '#fbbf24';
@@ -266,7 +278,7 @@ export class Timeline {
       };
       if (tg.list === it.list && tg.index === it.index) {  // mismo lugar: se ajusta el solape
         if (it.prevEnd != null) {
-          const n = Math.max(0, Math.min(it.prevLen / 4, Math.round(it.prevEnd - this.tm.beatAt(it.t0 + this.drag.dt)) / 4));
+          const n = Math.max(0, Math.min(it.prevLen / 4, snapBeats(it.prevEnd - this.tm.beatAt(it.t0 + this.drag.dt)) / 4));
           const r = this.rectOf(it);
           tag(n ? `Entra ${+n.toFixed(2)} c. antes` : 'Sin solape', Math.max(2, r.x0 + 4), r.y - 14);
         }

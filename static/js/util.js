@@ -39,6 +39,24 @@ export const store = {
   set(k, v) { try { localStorage.setItem('xs:' + k, JSON.stringify(v)); } catch { } },
 };
 
+const r6 = v => Math.round(v * 1e6) / 1e6;
+
+// Snap (cuantización) al mover, estirar o seleccionar: [id, beats, nombre]. 0 = libre.
+export const SNAPS = [['bar', 4, 'Compás'], ['half', 2, '½ compás'], ['beat', 1, 'Beat'], ['8th', 0.5, '½ beat'], ['16th', 0.25, 'Semicorchea'], ['free', 0, 'Libre']];
+export const MIN_BARS = 1 / 16;   // lo más corto de un bloque: una semicorchea
+export const snap = { id: store.get('snap', 'beat'), alt: false };
+// paso actual en beats (Alt apretado = libre)
+export const snapStep = () => (snap.alt ? 0 : (SNAPS.find(s => s[0] === snap.id) || SNAPS[2])[1]);
+// ajusta una posición/largo en beats al paso actual; libre = milésimas de compás
+export const snapBeats = (b, how = 'round', step = snapStep()) => {
+  if (!step) return Math.round(b * 250) / 250;
+  return Math[how](b / step + (how === 'round' ? 0 : how === 'floor' ? 1e-9 : -1e-9)) * step;
+};
+// compases escritos a mano: se respetan hasta la milésima
+export const qBars = v => Math.round((+v || 0) * 1000) / 1000;
+// paso del campo numérico (en compases) según el snap
+export const snapBarsStep = () => { const s = snapStep(); return s ? s / 4 : 0.001; };
+
 // Mapa de tempo (igual al del servidor): tiempo de cada beat de salida.
 export function mainBlocks(p) { return ROLES.flatMap(r => (p[r] || []).map(b => ({ ...b, role: r }))); }
 // Beat de inicio de cada bloque principal (igual que place() del servidor): uno tras otro, salvo que un
@@ -47,8 +65,8 @@ export function placeBlocks(p) {
   const out = [], idx = { intro: 0, song: 0, outro: 0 };
   let prevEnd = 0, prevLen = 0;
   mainBlocks(p).forEach((b, i) => {
-    const len = Math.round(b.bars * b.repeat * 4);   // beats (los compases admiten cuartos)
-    const ov = i === 0 ? 0 : Math.round(Math.min(Math.max(+b.overlap || 0, 0) * 4, prevLen));
+    const len = r6(b.bars * b.repeat * 4);   // beats (pueden ser fraccionarios)
+    const ov = i === 0 ? 0 : r6(Math.min(Math.max(+b.overlap || 0, 0) * 4, prevLen));
     const start = prevEnd - ov;
     out.push({ b, role: b.role, index: idx[b.role]++, start, len, prevEnd: i ? prevEnd : null, prevLen });
     prevEnd = start + len; prevLen = len;
@@ -57,15 +75,16 @@ export function placeBlocks(p) {
 }
 export function tempoMap(p) {
   const placed = placeBlocks(p);
-  const end = Math.max(0, ...placed.map(x => x.start + x.len));
+  // igual que TempoMap del servidor: tempo beat a beat; cada bloque manda desde el beat entero donde empieza
+  const endF = Math.max(0, ...placed.map(x => x.start + x.len)), end = Math.ceil(endF - 1e-9);
   const bpms = new Array(end).fill(p.bpm);
   let T = p.bpm;
   placed.forEach((x, i) => {
-    const segEnd = i + 1 < placed.length ? placed[i + 1].start : end, Te = x.b.tempo_to || T;
-    for (let k = x.start; k < segEnd; k++) bpms[k] = T + (Te - T) * Math.min(1, Math.max(0, (k - x.start) / Math.max(1, x.len)));
+    const segEnd = i + 1 < placed.length ? placed[i + 1].start : endF, Te = x.b.tempo_to || T;
+    for (let k = Math.floor(x.start + 1e-9); k < Math.ceil(segEnd - 1e-9); k++) bpms[k] = T + (Te - T) * Math.min(1, Math.max(0, (k - x.start) / Math.max(1, x.len)));
     T = T + (Te - T) * Math.min(1, (segEnd - x.start) / Math.max(1, x.len));
   });
-  const mainBeats = end, last = end ? bpms[end - 1] : p.bpm;
+  const mainBeats = endF, last = end ? bpms[end - 1] : p.bpm;
   for (let i = 0; i < 512; i++) bpms.push(last);
   const t = [0]; for (const b of bpms) t.push(t[t.length - 1] + 60 / b);
   return {
@@ -76,7 +95,7 @@ export function tempoMap(p) {
       let lo = 0, hi = t.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (t[m] <= time) lo = m; else hi = m; }
       return lo + (time - t[lo]) / (t[lo + 1] - t[lo]);
     },
-    get mainEnd() { return t[mainBeats]; },
+    get mainEnd() { return this.time(mainBeats); },
   };
 }
 export function sectionStarts(p) {
