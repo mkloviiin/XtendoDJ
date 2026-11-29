@@ -313,6 +313,14 @@ edits de canciones protegidas por derechos de autor requiere la autorización de
 
 ---
 
+## Licencia
+
+XtendoDJ es software libre bajo la [GNU General Public License v3.0](LICENSE): puedes usarlo,
+estudiarlo, modificarlo y compartirlo; si distribuyes una versión modificada, debe publicarse
+también bajo GPL-3.0 con su código fuente.
+
+---
+
 ## Créditos y licencias de terceros
 
 - [Demucs](https://github.com/facebookresearch/demucs), Meta AI Research. Licencia MIT.
