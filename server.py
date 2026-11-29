@@ -1,4 +1,5 @@
 """XtendoDJ — servidor local. Ejecutar con iniciar.bat"""
+import hashlib
 import io
 import json
 import os
@@ -18,12 +19,12 @@ from typing import Dict, List, Optional, Union
 import soundfile as sf
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from engine import audio, music, rekordbox, store, templates
-from engine.dsp import GENERATED, peaks
+from engine.dsp import DEFAULT_KICK, GENERATED, KICK_PATTERNS, peaks
 from engine.render import ROLE_NAMES, ROLES, render
 
 ROOT = Path(__file__).resolve().parent
@@ -36,6 +37,15 @@ SKIP_DIRS = {"App", "PioneerDJ", "rekordbox", ".venv", "cache", "uploads"}
 
 app = FastAPI(title="XtendoDJ")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def no_cache_static(request, call_next):
+    """El navegador revisa siempre si hay una versión nueva de la interfaz (evita quedarse con una vieja)."""
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
 executor = ThreadPoolExecutor(max_workers=1)   # GPU / trabajos largos, en serie
 jobs: Dict[str, dict] = {}
 _preview = {"wav": None}
@@ -64,6 +74,9 @@ class Block(BaseModel):
     gain_db: float = Field(0, ge=-30, le=12)
     semis: float = Field(0, ge=-12, le=12)
     tempo_to: Optional[float] = Field(None, gt=40, lt=250)
+    space: str = "none"                         # reverb / eco
+    space_amt: float = Field(0.5, ge=0, le=1)
+    overlap: float = Field(0, ge=0, le=512)     # compases que entra antes de que termine el bloque anterior
     anchor: Optional[str] = None
     label: Optional[str] = None
 
@@ -88,6 +101,10 @@ class Fx(BaseModel):
     tid: Optional[str] = None
     bar: float = 0
     stems: Optional[Dict[str, float]] = None
+    hit: float = Field(1.0, gt=0, le=4)    # largo del golpe que se repite, en beats
+    snap: bool = True                      # ajustar al inicio exacto del golpe
+    duck: bool = True                      # remate de bombo: cortar la batería de la canción mientras suena
+    pattern: Optional[str] = None          # remate de bombo: patrón (ver dsp.KICK_PATTERNS)
 
 
 class FxPreviewReq(BaseModel):
@@ -180,16 +197,16 @@ def check_project(p: Project):
 
 
 def check_fx(f):
-    needs_file = f["kind"] == "sample" or (f["kind"] == "repeat" and f["src"] == "sample")
+    needs_file = f["kind"] == "sample" or (f["kind"] in ("repeat", "kickfill") and f["src"] == "sample")
     if needs_file:
         if not f["path"] or not Path(f["path"]).is_file():
             raise HTTPException(400, f"No encuentro el sonido: {f.get('name') or f['path']}")
-    elif f["kind"] == "repeat":
+    elif f["kind"] in ("repeat", "kickfill"):
         if not f["tid"]:
-            raise HTTPException(400, "Falta la canción de la repetición")
+            raise HTTPException(400, "Falta la canción de la que sale el sonido")
         g = get_track(f["tid"]).grid
         if not g["first_bar"] <= f["bar"] < g["n_bars"]:
-            raise HTTPException(400, "El sonido de la repetición está fuera de la canción")
+            raise HTTPException(400, "El sonido elegido está fuera de la canción")
     elif f["kind"] not in GENERATED:
         raise HTTPException(400, f"Efecto desconocido: {f['kind']}")
 
@@ -274,14 +291,27 @@ def new_job(**kw):
 # ---------------------------------------------------------------- rutas: biblioteca y análisis
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+    """La página con cada archivo de la interfaz marcado con su versión: si la app cambia, el navegador
+    descarga todo de nuevo y nunca mezcla archivos nuevos con otros viejos guardados en su caché."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = sorted((STATIC / "js").glob("*.js"))
+    stamp = "".join(f"{f.name}{f.stat().st_mtime_ns}" for f in [*js, STATIC / "style.css", STATIC / "index.html"])
+    v = hashlib.sha1(stamp.encode()).hexdigest()[:10]
+    importmap = {"imports": {f"/static/js/{f.name}": f"/static/js/{f.name}?v={v}" for f in js}}
+    html = html.replace('href="/static/style.css"', f'href="/static/style.css?v={v}"')
+    html = html.replace('<script type="module" src="/static/js/app.js">',
+                        f'<script type="importmap">{json.dumps(importmap)}</script>\n'
+                        f'<script type="module" src="/static/js/app.js?v={v}">')
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/config")
 def config():
     s = settings()
     return {"music_root": str(MUSIC), "default_outdir": s["default_outdir"], "fx_dirs": s["fx_dirs"],
-            "generated_fx": {k: {"name": v[0], "align": v[2]} for k, v in GENERATED.items()}}
+            "generated_fx": {k: {"name": v[0], "align": v[2]} for k, v in GENERATED.items()},
+            "kick_patterns": {k: {"name": v["name"], "len": v["len"]} for k, v in KICK_PATTERNS.items()},
+            "default_kick": DEFAULT_KICK}
 
 
 @app.get("/api/library")
@@ -470,7 +500,7 @@ def fx_preview(req: FxPreviewReq):
     tm = TempoMap(req.bpm, [])
     starts = {r: 0 for r in ROLES}
     nb = float(f["bars"]) if f["kind"] != "sample" else 0
-    f.update(sec="intro", at=nb if (f.get("align") or ("end" if f["kind"] in ("repeat", "riser") else "start")) == "end" else 0)
+    f.update(sec="intro", at=nb if (f.get("align") or ("end" if f["kind"] in ("repeat", "riser", "kickfill") else "start")) == "end" else 0)
     _, x = _render_fx(f, starts, tm)
     return Response(wav_bytes(x), media_type="audio/wav")
 
@@ -553,6 +583,8 @@ def reveal(req: PathReq):
 
 
 if __name__ == "__main__":
+    if "--port" in sys.argv:
+        PORT = int(sys.argv[sys.argv.index("--port") + 1])
     url = f"http://127.0.0.1:{PORT}"
     print(f"\n  XtendoDJ corriendo en {url}\n  (cierra esta ventana para detenerlo)\n")
     if "--no-browser" not in sys.argv:

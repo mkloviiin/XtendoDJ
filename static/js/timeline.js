@@ -1,5 +1,6 @@
 // Línea de tiempo del resultado: carriles Principal / Capas / FX / Resultado
-const LANE = { ruler: 22, main: 40, layerRow: 24, fxRow: 20, wave: 58, gap: 4, label: 0 };
+const LANE = { ruler: 22, io: 34, main: 40, layerRow: 24, fxRow: 20, wave: 58, gap: 4, label: 0 };
+const isIO = it => it.kind === 'main' && (it.list === 'intro' || it.list === 'outro');  // carril Intro / Outro
 
 export class Timeline {
   constructor(el, opts) {
@@ -9,25 +10,43 @@ export class Timeline {
     this.scroller = document.createElement('div'); this.scroller.className = 'scroller';
     this.inner = document.createElement('div'); this.inner.className = 'inner';
     this.scroller.append(this.inner); el.append(this.canvas, this.scroller);
-    Object.assign(this, { items: [], tm: null, duration: 60, peaks: null, rate: 100, stale: false, selectedKey: null, cursor: 0, pre: 0, playhead: null, zoom: 1, w: 0, drag: null, layerRows: 1, fxRows: 1 });
+    // pad: espacio visible antes del compás 1 (para soltar efectos que suenan antes de la canción)
+    // editKey: bloque en modo edición (doble clic) cuyos bordes se pueden estirar
+    Object.assign(this, { items: [], tm: null, duration: 60, peaks: null, rate: 100, stale: false, selectedKey: null, editKey: null, cursor: 0, pre: 0, pad: 0, playhead: null, zoom: 1, w: 0, drag: null, layerRows: 1, fxRows: 1 });
     this.scroller.addEventListener('scroll', () => this.draw());
     this.scroller.addEventListener('mousedown', e => this.onDown(e));
+    this.scroller.addEventListener('dblclick', e => {
+      const r = this.scroller.getBoundingClientRect();
+      const h = this.hitInfo(e.clientX - r.left, e.clientY - r.top);
+      const it = h?.it;
+      if (!it || !(it.resizable?.left || it.resizable?.right)) return;
+      this.editKey = this.editKey === it.key ? null : it.key;
+      this.o.onEdit?.(this.editKey ? it : null);
+      this.draw();
+    });
+    this.scroller.addEventListener('mousemove', e => {  // cursor según lo que hay debajo
+      if (this.drag) return;
+      const r = this.scroller.getBoundingClientRect();
+      const h = this.hitInfo(e.clientX - r.left, e.clientY - r.top);
+      this.scroller.style.cursor = !h ? 'default' : h.mode !== 'move' ? 'ew-resize' : h.it.draggable ? 'grab' : 'pointer';
+    });
     this.scroller.addEventListener('wheel', e => {
       if (!e.ctrlKey) return; e.preventDefault();
       const x = e.clientX - this.scroller.getBoundingClientRect().left, t = this.xToT(x);
       this.zoom = Math.min(40, Math.max(1, this.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2)));
-      this.updateInner(); this.scroller.scrollLeft = t * this.pps - x; this.draw();
+      this.updateInner(); this.scroller.scrollLeft = (t + this.pad) * this.pps - x; this.draw();
     }, { passive: false });
     new ResizeObserver(() => this.resize()).observe(el);
   }
-  get pps() { return Math.max(0.5, (this.w - 2) / Math.max(1, this.duration)) * this.zoom; }
+  get pps() { return Math.max(0.5, (this.w - 2) / Math.max(1, this.duration + this.pad)) * this.zoom; }
   lanes() {
     let y = LANE.ruler;
+    const io = [y, LANE.io]; y += LANE.io + LANE.gap;
     const main = [y, LANE.main]; y += LANE.main + LANE.gap;
     const layer = [y, Math.max(1, this.layerRows) * LANE.layerRow]; y += layer[1] + LANE.gap;
     const fx = [y, Math.max(1, this.fxRows) * LANE.fxRow]; y += fx[1] + LANE.gap;
     const wave = [y, LANE.wave]; y += LANE.wave + 2;
-    return { main, layer, fx, wave, H: y };
+    return { io, main, layer, fx, wave, H: y };
   }
   get H() { return this.lanes().H; }
   resize() {
@@ -38,7 +57,7 @@ export class Timeline {
     this.el.style.height = (h + 12) + 'px';
     this.updateInner(); this.draw();
   }
-  updateInner() { this.inner.style.width = Math.ceil(this.duration * this.pps) + 'px'; }
+  updateInner() { this.inner.style.width = Math.ceil((this.duration + this.pad) * this.pps) + 'px'; }
   set(model) {
     Object.assign(this, model);
     const assign = kind => {
@@ -55,45 +74,97 @@ export class Timeline {
     this.layerRows = lr; this.fxRows = fr;
     if (changed) this.resize(); else { this.updateInner(); this.draw(); }
   }
-  xToT(x) { return (this.scroller.scrollLeft + x) / this.pps; }
-  tToX(t) { return t * this.pps - this.scroller.scrollLeft; }
-  follow(t) { const x = this.tToX(t); if (this.zoom > 1 && (x > this.w * 0.92 || x < 0)) this.scroller.scrollLeft = Math.max(0, t * this.pps - this.w * 0.1); }
+  xToT(x) { return (this.scroller.scrollLeft + x) / this.pps - this.pad; }
+  tToX(t) { return (t + this.pad) * this.pps - this.scroller.scrollLeft; }
+  follow(t) { const x = this.tToX(t); if (this.zoom > 1 && (x > this.w * 0.92 || x < 0)) this.scroller.scrollLeft = Math.max(0, (t + this.pad) * this.pps - this.w * 0.1); }
   rectOf(it) {
     const L = this.lanes();
     let y, h;
-    if (it.kind === 'main') [y, h] = L.main;
+    if (isIO(it)) [y, h] = L.io;
+    else if (it.kind === 'main') [y, h] = L.main;
     else if (it.kind === 'layer') { y = L.layer[0] + it.row * LANE.layerRow; h = LANE.layerRow - 2; }
     else { y = L.fx[0] + it.row * LANE.fxRow; h = LANE.fxRow - 2; }
-    const dt = this.drag && this.drag.item === it ? this.drag.dt : 0;
-    const x0 = this.tToX(it.t0 + dt), x1 = Math.max(x0 + 6, this.tToX(it.t1 + dt));
+    let t0 = it.t0, t1 = it.t1;
+    const d = this.drag && this.drag.item === it ? this.drag : null;
+    if (d) {
+      if (d.mode === 'move') { t0 += d.dt; t1 += d.dt; }
+      else if (d.mode === 'left') t0 = Math.min(t0 + d.dt, t1 - 0.05);
+      else t1 = Math.max(t1 + d.dt, t0 + 0.05);
+    }
+    const x0 = this.tToX(t0), x1 = Math.max(x0 + 6, this.tToX(t1));
     return { x0, x1, y, h };
   }
-  hit(x, y) {
-    for (const it of [...this.items].reverse()) {
-      const r = this.rectOf(it);
-      if (x >= r.x0 && x <= r.x1 && y >= r.y && y <= r.y + r.h) return it;
-    }
+  laneAt(y) {
+    const L = this.lanes();
+    if (y >= L.io[0] - 2 && y < L.io[0] + L.io[1] + 2) return 'io';
+    if (y >= L.main[0] - 2 && y < L.main[0] + L.main[1] + 2) return 'main';
     return null;
+  }
+  // Dónde queda un bloque principal al soltarlo: el carril decide la sección (CANCIÓN → canción;
+  // INTRO / OUTRO → intro si es antes de la canción, outro si es después) y el tiempo, la posición.
+  dropTarget(it, p, lane) {
+    const mains = this.items.filter(i => i.kind === 'main' && i !== it);
+    let list = it.list;
+    if (lane === 'main') list = 'song';
+    else if (lane === 'io') {
+      const songs = mains.filter(i => i.list === 'song');
+      const songStart = songs.length ? songs[0].t0 : (it.list === 'song' ? it.t0 : Infinity);
+      list = p < songStart ? 'intro' : 'outro';
+    }
+    const same = mains.filter(i => i.list === list);
+    let index = same.findIndex(i => p < (i.t0 + i.t1) / 2);
+    if (index < 0) index = same.length;
+    let t;
+    if (same.length) t = index < same.length ? same[index].t0 : same[same.length - 1].t1;
+    else if (list === 'intro') t = 0;
+    else if (list === 'song') t = mains.filter(i => i.list === 'intro').at(-1)?.t1 ?? 0;
+    else t = mains.filter(i => i.list !== 'outro').at(-1)?.t1 ?? 0;
+    return { list, index, t };
+  }
+  // Qué hay bajo el puntero: un borde para redimensionar o el cuerpo de un elemento
+  hitInfo(x, y) {
+    // Primero el elemento bajo el puntero (así, entre dos bloques pegados, cada lado del borde
+    // corresponde a su propio bloque). Los bordes solo se estiran en el bloque en modo edición.
+    const items = [...this.items].reverse();
+    const under = it => { const r = this.rectOf(it); return y >= r.y && y <= r.y + r.h && x >= r.x0 && x < r.x1; };
+    const edgeOf = (it, slack) => {
+      if (it.key !== this.editKey) return null;
+      const r = this.rectOf(it), E = Math.max(4, Math.min(9, (r.x1 - r.x0) / 3));
+      if (y < r.y || y > r.y + r.h) return null;
+      if (it.resizable?.left && x >= r.x0 - slack && x <= r.x0 + E) return { it, mode: 'left' };
+      if (it.resizable?.right && x >= r.x1 - E && x <= r.x1 + slack) return { it, mode: 'right' };
+      return null;
+    };
+    const it = items.find(under);
+    if (it) return edgeOf(it, 0) || { it, mode: 'move' };
+    const ed = this.items.find(i => i.key === this.editKey);
+    return ed ? edgeOf(ed, 5) : null;  // justo fuera de un borde del bloque en edición
   }
   onDown(e) {
     if (e.button !== 0) return;
     const rect = this.scroller.getBoundingClientRect(), x0 = e.clientX - rect.left, y0 = e.clientY - rect.top;
     if (y0 > this.H) return;
-    const it = this.hit(x0, y0);
+    const h = this.hitInfo(x0, y0);
+    if (this.editKey && h?.it.key !== this.editKey) { this.editKey = null; this.o.onEdit?.(null); }  // salir del modo edición
+    const canDrag = h && (h.mode !== 'move' || h.it.draggable);
     let moved = false;
-    const draggable = it && it.kind !== 'main';
     const move = ev => {
       const dx = ev.clientX - rect.left - x0;
       if (Math.abs(dx) > 3) moved = true;
-      if (moved && draggable) { this.drag = { item: it, dt: dx / this.pps }; this.draw(); }
+      if (moved && canDrag) {
+        this.drag = { item: h.it, mode: h.mode, dt: dx / this.pps, pointer: this.xToT(ev.clientX - rect.left), lane: this.laneAt(ev.clientY - rect.top) };
+        this.scroller.style.cursor = h.mode === 'move' ? 'grabbing' : 'ew-resize';
+        this.draw();
+      }
     };
     const up = () => {
       removeEventListener('mousemove', move); removeEventListener('mouseup', up);
-      if (moved && draggable) {
-        const t0 = it.t0 + this.drag.dt; this.drag = null;
-        this.o.onMove?.(it, Math.max(0, t0));
-      } else if (it) this.o.onSelect?.(it);
-      else { this.cursor = Math.max(0, this.xToT(x0)); this.o.onCursor?.(this.cursor); this.draw(); }
+      if (moved && canDrag && this.drag) {
+        const { item: it, mode, dt, pointer, lane } = this.drag; this.drag = null;
+        if (mode === 'move') this.o.onMove?.(it, it.t0 + dt, it.kind === 'main' ? this.dropTarget(it, pointer, lane) : pointer);
+        else this.o.onResize?.(it, mode, mode === 'left' ? it.t0 + dt : it.t1 + dt);
+      } else if (h) this.o.onSelect?.(h.it);
+      else { this.cursor = Math.max(-this.pad, this.xToT(x0)); this.o.onCursor?.(this.cursor); this.draw(); }
     };
     addEventListener('mousemove', move); addEventListener('mouseup', up);
   }
@@ -102,16 +173,16 @@ export class Timeline {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.fillStyle = '#0d1117'; c.fillRect(0, 0, W, H);
     c.fillStyle = '#0a0d12'; c.fillRect(0, 0, W, LANE.ruler);
-    for (const [k, [y, h]] of Object.entries({ main: L.main, layer: L.layer, fx: L.fx, wave: L.wave })) {
+    for (const [k, [y, h]] of Object.entries({ io: L.io, main: L.main, layer: L.layer, fx: L.fx, wave: L.wave })) {
       c.fillStyle = '#ffffff04'; c.fillRect(0, y, W, h);
     }
     if (!this.tm) return;
     const tm = this.tm;
-    if (this.pre > 0) {  // efectos que suenan antes del compás 1
-      const x0 = this.tToX(0), x1 = this.tToX(this.pre);
-      c.fillStyle = '#a78bfa12'; c.fillRect(x0, 0, x1 - x0, H);
+    {  // zona antes del compás 1: ahí se sueltan los efectos que suenan antes de la canción
+      const x0 = this.tToX(-this.pad), x1 = this.tToX(this.pre);
+      c.fillStyle = '#a78bfa14'; c.fillRect(x0, 0, x1 - x0, H);
       c.fillStyle = '#a78bfa'; c.font = '10px system-ui'; c.textBaseline = 'top';
-      if (x1 - x0 > 70) c.fillText('antes del inicio', x0 + 4, 3);
+      if (x1 - x0 > 46) c.fillText(x1 - x0 > 90 ? 'antes del inicio' : 'antes', x0 + 4, 3);
     }
     // grilla
     const totalBeats = Math.ceil(tm.beatAt(this.duration));
@@ -162,11 +233,22 @@ export class Timeline {
       const sel = this.selectedKey === it.key;
       c.fillStyle = it.color + (sel ? '66' : '33'); c.fillRect(r.x0, r.y, r.x1 - r.x0, r.h);
       c.fillStyle = it.color; c.fillRect(r.x0, r.y, 2, r.h);
-      if (sel) { c.strokeStyle = '#ffffff'; c.lineWidth = 1.5; c.strokeRect(r.x0 + .75, r.y + .75, r.x1 - r.x0 - 1.5, r.h - 1.5); c.lineWidth = 1; }
+      const editing = this.editKey === it.key;
+      if (sel || editing) {
+        c.strokeStyle = editing ? '#fbbf24' : '#ffffff'; c.lineWidth = 1.5;
+        if (editing) c.setLineDash([5, 3]);
+        c.strokeRect(r.x0 + .75, r.y + .75, r.x1 - r.x0 - 1.5, r.h - 1.5);
+        c.setLineDash([]); c.lineWidth = 1;
+      }
+      if (editing) {  // tiradores de los bordes que se pueden estirar
+        c.fillStyle = '#fbbf24';
+        if (it.resizable?.left) c.fillRect(r.x0, r.y + 2, 4, r.h - 4);
+        if (it.resizable?.right) c.fillRect(r.x1 - 4, r.y + 2, 4, r.h - 4);
+      }
       c.save(); c.beginPath(); c.rect(r.x0, r.y, r.x1 - r.x0, r.h); c.clip();
       c.fillStyle = '#e6edf3'; c.font = `600 ${it.kind === 'main' ? 11 : 10}px system-ui`;
       c.fillText(it.label, Math.max(r.x0, 0) + 5, r.y + 3);
-      if (it.sub && it.kind === 'main') { c.fillStyle = '#8b98a8'; c.font = '10px system-ui'; c.fillText(it.sub, Math.max(r.x0, 0) + 5, r.y + 20); }
+      if (it.sub && it.kind === 'main') { c.fillStyle = '#8b98a8'; c.font = '10px system-ui'; c.fillText(it.sub, Math.max(r.x0, 0) + 5, r.y + (isIO(it) ? 17 : 20)); }
       // repeticiones
       if (it.reps > 1) {
         c.strokeStyle = it.color + '77';
@@ -174,9 +256,29 @@ export class Timeline {
       }
       c.restore();
     }
+    // al arrastrar un bloque principal: dónde va a quedar
+    if (this.drag && this.drag.mode === 'move' && this.drag.item.kind === 'main') {
+      const it = this.drag.item, tg = this.dropTarget(it, this.drag.pointer, this.drag.lane);
+      c.font = '600 10px system-ui'; c.textBaseline = 'bottom';
+      const tag = (txt, x, y) => {
+        c.fillStyle = '#0d1117d0'; c.fillRect(x, y - 1, c.measureText(txt).width + 8, 14);
+        c.fillStyle = '#ffffff'; c.fillText(txt, x + 4, y + 12);
+      };
+      if (tg.list === it.list && tg.index === it.index) {  // mismo lugar: se ajusta el solape
+        if (it.prevEnd != null) {
+          const n = Math.max(0, Math.min(Math.floor(it.prevLen / 4), Math.round((it.prevEnd - this.tm.beatAt(it.t0 + this.drag.dt)) / 4)));
+          const r = this.rectOf(it);
+          tag(n ? `Entra ${n} c. antes` : 'Sin solape', Math.max(2, r.x0 + 4), r.y - 14);
+        }
+      } else {
+        const [ly, lh] = tg.list === 'song' ? L.main : L.io, x = Math.round(this.tToX(tg.t));
+        c.fillStyle = '#ffffff'; c.fillRect(x - 1, ly - 3, 3, lh + 6);
+        tag({ intro: 'Intro', song: 'Canción', outro: 'Outro' }[tg.list], x + 4, ly - 1);
+      }
+    }
     // etiquetas de carril
     c.font = '600 9px system-ui'; c.textBaseline = 'top';
-    for (const [name, [y]] of [['PRINCIPAL', L.main], ['CAPAS', L.layer], ['FX', L.fx], ['RESULTADO', L.wave]]) {
+    for (const [name, [y]] of [['INTRO / OUTRO', L.io], ['CANCIÓN', L.main], ['CAPAS', L.layer], ['FX', L.fx], ['RESULTADO', L.wave]]) {
       const w = c.measureText(name).width + 8;
       c.fillStyle = '#0d1117d0'; c.fillRect(W - w - 4, y + 2, w, 13);
       c.fillStyle = '#6e7b8b'; c.fillText(name, W - w, y + 4);

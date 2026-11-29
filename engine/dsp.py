@@ -157,6 +157,137 @@ def echo_tail(src, delay, n_out, feedback=0.55, repeats=8):
     return out
 
 
+# ---------------------------------------------------------------- espacio: reverb y eco
+_IR = {}
+
+
+def highpass(x, f):
+    b, a = _biquad("hp", f, q=0.707)
+    return lfilter(b, a, x, axis=-1).astype(np.float32)
+
+
+def lowpass(x, f):
+    b, a = _biquad("lp", f, q=0.707)
+    return lfilter(b, a, x, axis=-1).astype(np.float32)
+
+
+# ---------------------------------------------------------------- remate de bombo (patrón de dembow)
+def _accel_beats(total, start=1.0, end=0.125):
+    iv = _geom_intervals(total, end, start)
+    return [float(x) for x in np.concatenate([[0], np.cumsum(iv)[:-1]])]
+
+
+_s = lambda *steps: [x / 4 for x in steps]           # semicorcheas → beats
+# Patrones del remate, en beats desde el inicio; el golpe final cae en `len` (el «1» elegido).
+KICK_PATTERNS = {
+    "A": {"name": "Dembow que se llena", "len": 8,
+          "beats": _s(0, 3, 6, 8, 11, 14, 16, 18, 19, 20, 22, 23, *range(24, 32))},
+    "B": {"name": "Negras → corcheas → semicorcheas", "len": 8,
+          "beats": [0, 1, 2, 3, 4, 4.5, 5, 5.5, *[6 + k / 4 for k in range(8)]]},
+    "C": {"name": "Tresillo de dembow → semicorcheas", "len": 8,
+          "beats": _s(0, 3, 6, 8, 11, 14, 16, 19, 22, 24, 26, 28, 29, 30, 31)},
+    "D": {"name": "Acelera parejo (lentito → rápido)", "len": 8, "beats": None},   # se calcula al usarlo
+    "E": {"name": "Corcheas → semicorcheas", "len": 8,
+          "beats": [k / 2 for k in range(8)] + [4, 4.5, 5, 5.5] + [6 + k / 4 for k in range(8)]},
+    "F": {"name": "Dembow con pausa antes del remate", "len": 8,
+          "beats": _s(0, 3, 6, 8, 11, 14, 16, 19, 22, 24, 27)},
+    "G": {"name": "Negras → tresillos → seisillos", "len": 8,
+          "beats": [0, 1, 2, 3] + [4 + k / 3 for k in range(6)] + [6 + k / 6 for k in range(12)]},
+    "H": {"name": "Corto, 1 compás", "len": 4, "beats": _s(0, 3, 6, 8, 10, 11, 12, 13, 14, 15)},
+}
+DEFAULT_KICK = "A"
+
+
+def kick_pattern(pid):
+    pat = KICK_PATTERNS.get(pid) or KICK_PATTERNS[DEFAULT_KICK]
+    if pat["beats"] is None:
+        pat["beats"] = _accel_beats(pat["len"])
+    return pat
+
+
+def gen_kickfill(hit, beat_len, pid):
+    """Remate de bombo: el patrón y, al final, un golpe más fuerte en el «1» siguiente.
+    Devuelve (audio, muestra donde cae el remate)."""
+    pat = kick_pattern(pid)
+    step, total = beat_len, pat["len"]
+    times = list(pat["beats"]) + [total]
+    L = hit.shape[1]
+    remate = int(round(total * step))
+    out = np.zeros((2, remate + L), np.float32)
+    for j, s in enumerate(times):
+        last = j == len(times) - 1
+        m = L if last else min(L, int(round((times[j + 1] - s) * step)))
+        seg = hit[:, :m].copy()
+        fi, fo = min(16, m // 4), min(220, m // 3)
+        seg[:, :fi] *= np.linspace(0, 1, fi, dtype=np.float32)
+        seg[:, m - fo:] *= np.linspace(1, 0, fo, dtype=np.float32)
+        vel = 1.15 if last else 0.65 + 0.35 * s / total
+        p = int(round(s * step))
+        out[:, p:p + m] += seg * vel
+    return out, remate
+
+
+def _impulse(rt60, seed=7):
+    """Respuesta al impulso sintética (ruido con caída exponencial, estéreo decorrelado):
+    suena como una sala; más rt60 = sala más grande."""
+    key = round(rt60, 2)
+    if key not in _IR:
+        n = int(rt60 * SR)
+        t = np.arange(n, dtype=np.float32) / SR
+        rng = np.random.default_rng(seed)
+        ir = rng.standard_normal((2, n)).astype(np.float32) * np.exp(-6.9 * t / rt60)
+        ir = onepole_lp(ir, 5500)                        # las salas apagan los agudos
+        ir = np.pad(ir, ((0, 0), (int(0.02 * SR), 0)))   # pre-delay de 20 ms
+        ir /= np.sqrt((ir ** 2).sum(axis=1, keepdims=True)) + 1e-9
+        _IR[key] = ir
+    return _IR[key]
+
+
+def reverb(x, amt):
+    from scipy.signal import oaconvolve
+    ir = _impulse(1.2 + 2.0 * amt)
+    src = highpass(x, 180)                               # sin graves, para que no embarre
+    level = 0.18 + 0.32 * amt
+    return np.stack([oaconvolve(src[c], ir[c]) for c in range(2)]).astype(np.float32) * level
+
+
+def tempo_echo(x, beat_len, amt):
+    """Eco sincronizado (corchea con puntillo) que rebota entre izquierda y derecha."""
+    d = 0.75 * beat_len
+    fb = 0.38 + 0.3 * amt
+    level = 0.32 + 0.25 * amt
+    reps = int(np.ceil(np.log(0.012) / np.log(fb)))
+    n = x.shape[1]
+    out = np.zeros((2, n + int(d * reps) + 1), np.float32)
+    s = highpass(x, 250)
+    for i in range(1, reps + 1):
+        s = onepole_lp(s, max(1500, 8000 / i)) * fb
+        p = int(round(i * d))
+        pan = (1.0, 0.55) if i % 2 else (0.55, 1.0)
+        out[0, p:p + n] += s[0] * pan[0]
+        out[1, p:p + n] += s[1] * pan[1]
+    return out * level
+
+
+SPACES = {"none", "reverb", "echo", "reverb_echo"}
+
+
+def space(x, kind, amt, beat_len, tail):
+    """Señal húmeda (sin la seca) de largo len(x) + tail."""
+    n = x.shape[1]
+    out = np.zeros((2, n + tail), np.float32)
+    amt = float(np.clip(amt, 0, 1))
+    if kind in ("reverb", "reverb_echo"):
+        r = reverb(x, amt)
+        m = min(r.shape[1], out.shape[1])
+        out[:, :m] += r[:, :m]
+    if kind in ("echo", "reverb_echo"):
+        e = tempo_echo(x, beat_len, amt)
+        m = min(e.shape[1], out.shape[1])
+        out[:, :m] += e[:, :m] * (0.8 if kind == "reverb_echo" else 1.0)
+    return out
+
+
 # ---------------------------------------------------------------- efectos generados
 def _noise(n, seed=0):
     rng = np.random.default_rng(seed)

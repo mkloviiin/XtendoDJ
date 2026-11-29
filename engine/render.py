@@ -10,9 +10,12 @@ Proyecto (mismo formato en la interfaz, plantillas y servidor):
 }
 bloque = {tid, start, bars, repeat, stems{vocals,drums,bass,other}, gain_db, semis,
           fade: none|in|out, filter: none|lp_open|lp_close|hp_open|hp_close,
-          end: none|roll1|roll2|roll4|stutter|silence|echo, tempo_to: BPM|None, label}
+          end: none|roll1|roll2|roll4|stutter|silence|echo, tempo_to: BPM|None, label,
+          space: none|reverb|echo|reverb_echo, space_amt: 0..1,
+          overlap: compases que entra antes de que termine el bloque anterior (suenan juntos)}
 capa   = bloque + {sec: intro|song|outro, at: compás (float) dentro de esa sección}
-efecto = {kind: sample|riser|downlifter|impact|subdrop, path, name, sec, at, bars, gain_db, align}
+efecto = {kind: sample|riser|downlifter|impact|subdrop|repeat|kickfill, path, name, sec, at, bars, gain_db, align}
+         (kickfill: remate de bombo que cae en sec/at; src song|sample; duck = cortar la batería mientras suena)
 """
 import threading
 from collections import OrderedDict
@@ -31,18 +34,36 @@ _UP = np.linspace(0, 1, XFADE, dtype=np.float32)
 _DOWN = _UP[::-1].copy()
 
 
-class TempoMap:
-    """Tiempo de cada beat de salida. Las rampas cambian el BPM beat a beat."""
+def place(main):
+    """Beat de inicio de cada bloque principal. Van uno tras otro, salvo que un bloque tenga `overlap`
+    (compases): entonces entra esa cantidad de compases antes de que termine el anterior y suenan juntos."""
+    out, prev_end, prev_len = [], 0, 0
+    for i, b in enumerate(main):
+        length = int(b["bars"]) * int(b["repeat"]) * 4
+        ov = 0 if i == 0 else int(round(min(max(float(b.get("overlap") or 0), 0) * 4, prev_len)))
+        start = prev_end - ov
+        out.append((b, start, length))
+        prev_end, prev_len = start + length, length
+    return out
 
-    def __init__(self, bpm0, main):
-        bpms, T = [], float(bpm0)
-        for b in main:
-            B = int(b["bars"]) * int(b["repeat"]) * 4
+
+class TempoMap:
+    """Tiempo de cada beat de salida. Las rampas cambian el BPM beat a beat; cada bloque manda desde
+    su inicio hasta que entra el siguiente (si se solapan, el siguiente toma el tempo desde ahí)."""
+
+    def __init__(self, bpm0, placed):
+        end = max([s + n for _, s, n in placed] or [0])
+        bpms = np.full(end, float(bpm0))
+        T = float(bpm0)
+        for i, (b, s, n) in enumerate(placed):
+            seg_end = placed[i + 1][1] if i + 1 < len(placed) else end
             Te = float(b.get("tempo_to") or T)
-            bpms += [T + (Te - T) * k / B for k in range(B)]
-            T = Te
-        self.main_beats = len(bpms)
-        self.bpm = np.array(bpms + [T] * 512)
+            k = np.arange(s, seg_end)
+            bpms[s:seg_end] = T + (Te - T) * np.clip((k - s) / max(1, n), 0, 1)
+            T = T + (Te - T) * min(1.0, (seg_end - s) / max(1, n))   # tempo con que entra el siguiente
+        self.main_beats = end
+        last = bpms[-1] if end else float(bpm0)
+        self.bpm = np.concatenate([bpms, np.full(512, last)])
         self.t = np.concatenate([[0.0], np.cumsum(60.0 / self.bpm)])
         self._idx = np.arange(len(self.t))
 
@@ -66,12 +87,15 @@ def flatten(project):
     return [{**b, "role": r} for r in ROLES for b in project.get(r, [])]
 
 
-def section_starts(project):
-    """Beat de salida donde empieza cada sección."""
-    starts, pos = {}, 0
+def section_starts(project, placed=None):
+    """Beat de salida donde empieza cada sección (la de una sección vacía: donde estaría)."""
+    placed = placed if placed is not None else place(flatten(project))
+    starts, cursor = {}, 0
     for r in ROLES:
-        starts[r] = pos
-        pos += sum(int(b["bars"]) * int(b["repeat"]) * 4 for b in project.get(r, []))
+        mine = [(s, n) for b, s, n in placed if b["role"] == r]
+        starts[r] = mine[0][0] if mine else cursor
+        if mine:
+            cursor = mine[-1][0] + mine[-1][1]
     return starts
 
 
@@ -107,7 +131,7 @@ def _render_source(track, stems, start_bar, nbars, out_beat0, tm, semis, quality
     return seg, O0
 
 
-def _render_block(b, out_beat0, tm, quality, at_output_start):
+def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
     """Renderiza un bloque/capa completo (todas sus repeticiones) con sus efectos.
     Devuelve (buf, offset_absoluto, [piezas extra])."""
     track = store.get(b["tid"])
@@ -125,6 +149,17 @@ def _render_block(b, out_beat0, tm, quality, at_output_start):
         ob = out_beat0 + r * bars * 4
         p = 0 if (at_output_start and r == 0) else H
         seg, O0 = _render_source(track, b["stems"], int(b["start"]), bars, ob, tm, semis, quality, p, H)
+        if duck and b["stems"].get("drums", 0) > 0:
+            # tramos sin la batería de la canción (mientras suena un remate de bombo)
+            s_abs = O0 - p
+            regs = [(max(a, s_abs), min(c, s_abs + seg.shape[1])) for a, c in duck if a < s_abs + seg.shape[1] and c > s_abs]
+            if regs:
+                nd, _ = _render_source(track, {**b["stems"], "drums": 0}, int(b["start"]), bars, ob, tm, semis, quality, p, H)
+                m = np.zeros(seg.shape[1], np.float32)
+                for a, c in regs:
+                    m[a - s_abs:c - s_abs] = 1
+                m = np.convolve(m, np.ones(221, np.float32) / 221, mode="same")   # ~5 ms de transición
+                seg = seg * (1 - m) + nd[:, :seg.shape[1]] * m
         if p and seg.shape[1] >= XFADE:
             seg[:, :XFADE] *= _UP
         if seg.shape[1] >= XFADE:
@@ -171,6 +206,15 @@ def _render_block(b, out_beat0, tm, quality, at_output_start):
     g = float(b.get("gain_db") or 0)
     if g:
         buf *= 10 ** (g / 20)
+    sp = b.get("space") or "none"
+    if sp in dsp.SPACES and sp != "none":  # reverb / eco: la cola sigue sonando después del bloque
+        tail = int(beat_len * 8)
+        wet = dsp.space(buf, sp, float(b.get("space_amt", 0.5)), beat_len, tail)
+        n = buf.shape[1]
+        buf = buf + wet[:, :n]
+        k = min(4096, tail)
+        wet[:, -k:] *= np.linspace(1, 0, k, dtype=np.float32)
+        extra.append((off + n, wet[:, n:]))
     return buf, off, extra
 
 
@@ -193,14 +237,47 @@ def load_sample(path):
 
 
 def repeat_hit(f, beat_len):
-    """Sonido que se repite: un trozo de 1 beat de una canción, o un sample del pack."""
+    """Sonido que se repite: un trozo de una canción (por defecto 1 beat, o menos para quedarse
+    solo con la primera nota) o un sample del pack."""
+    hit = float(f.get("hit") or 1.0)
     if f.get("src") == "sample":
-        return load_sample(f["path"])[:, :int(beat_len)].copy()
+        return load_sample(f["path"])[:, :max(64, int(beat_len * hit))].copy()
     t = store.get(f["tid"])
     g = t.grid
-    s0 = int(round((g["g0"] + float(f.get("bar") or 0) * g["bar"]) * SR))
+    ts = g["g0"] + float(f.get("bar") or 0) * g["bar"]
+    if f.get("snap", True):
+        ts = t.snap_onset(ts, win=0.06)
     stems = f.get("stems") or {k: 1 for k in dsp.STEMS}
-    return t.slice(stems, s0, int(round(g["beat"] * SR)))
+    return t.slice(stems, int(round(ts * SR)), max(64, int(round(g["beat"] * hit * SR))))
+
+
+def kick_hit(f, beat_len):
+    """Golpe de bombo para el remate: un sample del pack, o el bombo más fuerte de la batería de la
+    canción (busca en los primeros beats del loop de intro sugerido y se queda con el más grave)."""
+    n = int(beat_len * 0.5)
+    if f.get("src") == "sample":
+        return load_sample(f["path"])[:, :n].copy()
+    t = store.get(f["tid"])
+    g = t.grid
+    base = f.get("bar")
+    base = t.suggest["intro_loop"]["start"] if base is None else float(base)
+    best = None
+    for k in range(16):
+        ts = t.snap_onset(g["g0"] + base * g["bar"] + k * g["beat"], win=0.04)
+        a = max(0, int(ts * SR))
+        seg = t.get("drums", a, min(t.n, a + n))
+        if seg.shape[1] < n // 2:
+            continue
+        e = float(np.sqrt(np.mean(dsp.lowpass(seg, 150) ** 2)))
+        if best is None or e > best[0]:
+            best = (e, seg)
+    if best is None:
+        return np.zeros((2, n), np.float32)
+    return dsp.lowpass(best[1], 4000)   # sin platillos ni hi-hats
+
+
+def fill_bars(f):
+    return dsp.kick_pattern(f.get("pattern"))["len"] / 4
 
 
 def _render_fx(f, starts, tm):
@@ -210,6 +287,13 @@ def _render_fx(f, starts, tm):
     if kind == "sample":
         x = load_sample(f["path"]).copy()
         align = f.get("align") or "start"
+    elif kind == "kickfill":  # el remate cae en el punto elegido; el patrón suena antes
+        bpm = tm.bpm[int(np.clip(np.floor(beat) - 1, 0, len(tm.bpm) - 1))] if beat > 0 else tm.bpm[0]
+        beat_len = 60.0 / bpm * SR
+        x, roff = dsp.gen_kickfill(kick_hit(f, beat_len), beat_len, f.get("pattern") or dsp.DEFAULT_KICK)
+        anchor = int(round(beat * 60.0 / tm.bpm[0] * SR)) if beat <= 0 else int(round(tm.sample(beat)))
+        pos = anchor - roff
+        align = "start"
     elif kind == "repeat":
         align = f.get("align") or "end"
         nb = float(f.get("bars") or 2) * 4
@@ -244,14 +328,24 @@ def render(project, quality="fast", loop=False):
     main = flatten(project)
     if not main:
         raise ValueError("El arreglo está vacío.")
-    tm = TempoMap(project["bpm"], main)
-    starts = section_starts(project)
+    placed = place(main)
+    tm = TempoMap(project["bpm"], placed)
+    starts = section_starts(project, placed)
     main_end = int(round(tm.sample(tm.main_beats)))
-    pieces, markers, pos = [], [], 0
+    pieces, markers = [], []
 
-    for i, b in enumerate(main):
-        nb = int(b["bars"]) * int(b["repeat"]) * 4
-        buf, off, extra = _render_block(b, pos, tm, quality, at_output_start=(pos == 0))
+    # Remates de bombo con «cortar la batería»: tramos donde la canción suena sin su batería
+    duck = []
+    for f in project.get("fx", []):
+        if f.get("kind") == "kickfill" and f.get("duck", True):
+            anchor = starts[f.get("sec", "intro")] + float(f.get("at", 0)) * 4
+            a = int(round(tm.sample(max(0.0, anchor - fill_bars(f) * 4))))
+            c = int(round(tm.sample(max(0.0, anchor))))
+            if c > a:
+                duck.append((a, c))
+
+    for i, (b, pos, nb) in enumerate(placed):
+        buf, off, extra = _render_block(b, pos, tm, quality, at_output_start=(pos == 0), duck=duck)
         pieces += [(off, buf), *extra]
         # Anacrusa: si la canción arranca en el compás 1 y hay audio antes del primer beat
         # (un "yeah", una entrada de voz), suena encima del final del bloque anterior.
@@ -266,7 +360,6 @@ def render(project, quality="fast", loop=False):
             pieces.append((O0, seg * (10 ** (g / 20)) if g else seg))
         markers.append({"lane": "main", "index": i, "role": b["role"], "time": float(tm.time(pos)),
                         "end": float(tm.time(pos + nb)), "label": b.get("label") or ROLE_NAMES[b["role"]]})
-        pos += nb
 
     for j, L in enumerate(project.get("layers", [])):
         beat = starts[L.get("sec", "intro")] + float(L.get("at", 0)) * 4

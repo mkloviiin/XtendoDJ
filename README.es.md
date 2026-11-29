@@ -43,18 +43,27 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   Por defecto se arma solo la intro y la canción sigue hasta su final natural. La outro es opcional y se agrega
   con las plantillas "con outro" o con bloques a mano.
 - El editor de estructura divide la canción por secciones para quitar, repetir o reordenar partes.
-- La línea de tiempo del resultado tiene carriles Principal, Capas y FX. Las capas y los efectos se arrastran
-  y se ajustan al beat.
+- La línea de tiempo del resultado tiene carriles Intro / Outro, Canción, Capas y FX. Todos los bloques se arrastran, y con
+  doble clic se estiran o acortan desde sus bordes, como en un DAW. Arrastrar un bloque principal cambia su
+  orden, y las capas y los efectos se ajustan al beat.
+- Cada sección tiene un botón "+" con un asistente corto para agregar bloques, capas y efectos, y una guía de
+  tres pasos explica la pantalla la primera vez.
 - Deshacer y rehacer.
 
 ### Efectos
 - Por bloque hay barridos de filtro (low-pass y high-pass), fades, redoble (build-up), stutter, silencio
   antes del drop y echo out.
+- Reverb y eco sincronizado al tempo en cualquier bloque o capa, con tres intensidades. La cola sigue sonando
+  después de que termina el bloque, así la última palabra se desvanece de forma natural.
 - Efectos de sonido desde tu propia carpeta de samples, ubicados en el compás exacto.
 - Riser, downlifter, impacto y sub drop generados y ajustados al tempo.
 - Repetición que se frena. Un golpe corto se repite rápido y desacelera hasta caer justo en el tempo de la
   canción, y la versión que acelera hace lo inverso. Sirve como entrada de transición y puede sonar antes
   del compás 1.
+- Remate de bombo. El bombo hace un patrón que se va llenando durante uno o dos compases y remata fuerte en el
+  compás elegido, por ejemplo el coro. Hay ocho patrones, desde un dembow que se llena hasta negras que pasan
+  a semicorcheas, tresillos o una aceleración pareja. El bombo sale de la batería de la canción o de tus samples,
+  y la batería de la canción se puede cortar mientras suena.
 
 ### Tempo y tono
 - Cambio del BPM de todo el resultado manteniendo el tono (Rubber Band).
@@ -69,8 +78,8 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   según la rueda Camelot.
 
 ### Intro Hype
-- Plantillas que ponen el coro en acapella sobre la batería de la intro, con un redoble justo antes de que
-  entre la canción.
+- Plantillas que ponen el coro en acapella sobre la batería de la intro, con reverb y eco en la voz y un
+  redoble justo antes de que entre la canción.
 
 ### Grilla manual
 - Un metrónomo suena sobre la canción para verificar la grilla, y también sobre la vista previa del resultado.
@@ -165,26 +174,51 @@ La opción `--no-browser` inicia el servidor sin abrir el navegador.
    El primer análisis tarda entre 30 y 50 segundos con GPU y después queda en caché.
 2. Revisa el BPM y la grilla. Si algo no calza, ve a [Ajustar la grilla](#ajustar-la-grilla).
 3. La plantilla DJ 32 se aplica por defecto. Arma una intro de 32 compases (batería, luego bajo, luego
-   melodía) seguida de la canción completa. Para cambiarla, elige otra plantilla o edita los bloques.
-   Arrastra sobre la onda para seleccionar compases y usa "Añadir selección a" Intro, Canción u Outro.
+   melodía) seguida de la canción completa. Para cambiarla, elige otra plantilla o usa el botón "+ Bloque" de
+   cada sección. Abre un asistente corto donde eliges la canción, la parte (coro, una sección detectada o el
+   loop sugerido), qué suena (solo voz, instrumental, batería, etc.) y cuántas veces se repite.
+   También puedes arrastrar sobre la onda para seleccionar compases y usar "Añadir selección a".
    Para agregar outro, usa una plantilla "con outro" o agrega bloques a la sección Outro. Cuando hay outro,
    el botón "Sugerida" de la canción la corta donde termina la batería para que la outro entre limpia.
 4. Cada bloque tiene un botón de reproducción que lo escucha en loop al tempo del resultado.
 5. Usa "Generar vista previa" para escuchar todo y luego "Exportar".
 
+La primera vez que abres una canción, una guía de tres pasos explica la pantalla. El botón "Guía" de la barra
+superior la vuelve a mostrar.
+
+### Editar en la línea de tiempo
+
+- Arrastra un bloque principal para cambiar su orden. Una línea blanca muestra dónde va a quedar, y si lo
+  sueltas sobre otra sección pasa a esa sección.
+- Suelta un bloque en el carril Canción para ponerlo en la canción, o en el carril Intro / Outro antes o
+  después de la canción.
+- Arrastra un bloque hacia la izquierda en su mismo lugar para solaparlo con el anterior, como al mezclar.
+  La canción puede entrar unos compases antes de que termine la intro y suenan juntas. La tarjeta también
+  tiene "Entra N compases antes" en "Efectos y tono".
+- Haz doble clic en un bloque para editar su largo. Aparecen tiradores amarillos en sus bordes.
+- Arrastra el borde derecho para alargarlo o acortarlo. En un loop que se repite, agrega o quita repeticiones.
+- Arrastra el borde izquierdo para recortar el inicio del fragmento. En las capas, el resto del fragmento se
+  queda en su lugar.
+- Los efectos generados (riser, repetición que se frena y otros) cambian su duración desde su borde libre.
+- La zona morada a la izquierda es el espacio antes de que empiece la canción. Los efectos que sueltas ahí
+  suenan antes del compás 1.
+
 ### Intro Hype
 
 Aplica la plantilla **Hype 32** o **Hype 16**. Ponen la batería de la canción con el coro en acapella encima.
-El coro se detecta automáticamente y queda marcado en la onda. Puedes mover la capa del coro en la línea de
-tiempo o elegir otra parte con "Usar selección".
+El coro se detecta automáticamente y queda marcado en la onda, y la voz viene con reverb y eco. Puedes mover
+la capa del coro en la línea de tiempo, elegir otra parte con "Usar selección" o cambiar el efecto en
+"Espacio", dentro de "Efectos y tono".
 
 ### Mashup
 
-1. Con un proyecto abierto, busca otra canción y usa "+ Al proyecto", o arrástrala a la ventana.
-2. Selecciona compases de esa canción y usa **Acapella** o **Capa**. La capa se agrega en la posición del
-   cursor de la línea de tiempo.
-3. La capa se estira al tempo del proyecto y se transpone a un tono compatible cuando hace falta. En
-   "Efectos y tono" puedes elegir otra transposición, y las opciones compatibles aparecen marcadas.
+1. Presiona **+ Agregar capa** en el panel Capas.
+2. En el paso 1, usa "Buscar otra canción…" y elígela. Se analiza y queda agregada al proyecto.
+3. Elige la parte (el coro se detecta solo), qué suena (normalmente solo la voz) y dónde va. El asistente
+   muestra cómo se va a ajustar la capa, por ejemplo "de 118 a 95 BPM" y una transposición a un tono
+   compatible, que puedes desactivar.
+4. Después, en "Efectos y tono" de la tarjeta de la capa puedes elegir otra transposición, y las opciones
+   compatibles aparecen marcadas.
 
 ### Transición de tempo
 
@@ -194,9 +228,16 @@ bloque de la siguiente canción.
 
 ### Efectos de sonido
 
-Haz clic en la línea de tiempo para ubicar el cursor y agrega efectos desde el panel inferior. Los efectos
-marcados "Termina ahí", como el riser y la repetición que se frena, culminan en el cursor, así que conviene
-ponerlo justo donde entra el drop o la canción.
+Presiona **+ Agregar efecto** en el panel Efectos. La ventana tiene tres pestañas, Transiciones, Generados y
+Mi pack (tus propios samples), y todos los sonidos se pueden escuchar antes. En "Dónde va" eliges el momento
+(inicio de la canción, cuando entra la canción después de la intro, el coro o el cursor de la línea de tiempo)
+y si el efecto termina justo ahí, para que suene antes, o empieza ahí. La tarjeta del efecto también tiene un
+botón "Antes de la canción".
+
+En la repetición que se frena puedes elegir el sonido exacto que se repite. Haz clic en la onda justo sobre
+la nota y presiona "Desde el cursor" en la tarjeta del efecto. "Golpe" define cuánto dura ese sonido, desde
+un beat hasta 1/8 de beat para quedarte solo con la primera nota, y "Ajustar al golpe" lleva la posición al
+inicio exacto del sonido.
 
 Las carpetas de efectos se detectan automáticamente. Se usa cualquier carpeta junto al proyecto cuyo nombre
 contenga "efecto", "fx" o "sample", y también se pueden definir en `settings.json`

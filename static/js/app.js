@@ -1,5 +1,5 @@
 // XtendoDJ — lógica de la interfaz
-import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, ENDS, FADES, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts } from './util.js';
+import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks } from './util.js';
 import { player } from './player.js';
 import { WaveView } from './waveview.js';
 import { Timeline } from './timeline.js';
@@ -41,20 +41,79 @@ const srcView = new WaveView($('#wave-src'), {
 });
 
 const timeline = new Timeline($('#timeline'), {
-  onSelect(it) { select(it.list, it.index, { reveal: true }); },
-  onMove(it, t0) {
+  onSelect(it) { select(it.list, it.index, { reveal: true, scroll: false }); },
+  onEdit(it) { if (it) toast('Arrastra los bordes amarillos para acortar o alargar · doble clic otra vez (o clic afuera) para terminar'); },
+  onMove(it, t0, pointer) {
+    if (it.kind === 'main') return moveMain(it, pointer, t0);
     const L = layout();
     const item = blk(it.list, it.index);
     let anchorT = t0 - L.pre;
-    if (it.list === 'fx' && fxAlign(item) === 'end') anchorT = t0 + (it.t1 - it.t0);
+    if (it.list === 'fx' && fxAlign(item) === 'end') anchorT += it.t1 - it.t0;
     const minBeat = it.list === 'fx' ? -16 : 0;
     const beat = Math.max(minBeat, Math.round(L.tm.beatAt(anchorT)));
     Object.assign(item, beatToSec(beat, L.st));
     select(it.list, it.index);
     changed();
   },
+  onResize(it, edge, t) { resizeItem(it, edge, t); },
   onCursor(t) { S.tlCursor = Math.max(0, t - (S.lastPre || 0)); if (player.isPlaying('prev')) player.play(S.prevBuf, 'prev', t); S.prevCursor = t; select(null); },
 });
+
+// Arrastrar un bloque principal: el carril donde se suelta decide la sección y el tiempo, la posición
+// (target = {list, index} calculado por la línea de tiempo, con el índice sin contar el bloque arrastrado)
+function moveMain(it, target, t0) {
+  if (!target || !S.proj[target.list]) return;
+  if (target.list === it.list && target.index === it.index) {
+    // Mismo lugar: moverlo en el tiempo cambia cuánto se solapa con el bloque anterior
+    if (it.prevEnd == null) return;
+    const L = layout(), b = blk(it.list, it.index);
+    const ov = clamp(Math.round((it.prevEnd - L.tm.beatAt(t0 - L.pre)) / 4), 0, Math.floor(it.prevLen / 4));
+    if (ov === (b.overlap || 0)) return;
+    b.overlap = ov;
+    S.selected = { list: it.list, index: it.index };
+    changed();
+    toast(ov ? `${b.label || ROLE_NAME[it.list]} entra ${ov} compases antes y suena junto con lo anterior` : 'Sin solape: empieza cuando termina lo anterior');
+    return;
+  }
+  const b = S.proj[it.list].splice(it.index, 1)[0];
+  b.overlap = 0;  // en otro lugar ya no tiene el mismo bloque anterior
+  const ni = clamp(target.index, 0, S.proj[target.list].length);
+  S.proj[target.list].splice(ni, 0, b);
+  if (target.list !== it.list) toast(`Bloque movido a ${ROLE_NAME[target.list]}`);
+  S.selected = { list: target.list, index: ni };
+  timeline.editKey = null;
+  changed();
+}
+
+// Estirar o acortar desde los bordes en la línea de tiempo
+function resizeItem(it, edge, t) {
+  const L = layout(), b = blk(it.list, it.index);
+  const beat = L.tm.beatAt(t - L.pre);
+  const s = L.tm.beatAt(it.t0 - L.pre), e = L.tm.beatAt(it.t1 - L.pre);
+  if (it.kind === 'fx') {  // efectos generados: cambia la duración (cuartos de compás)
+    b.bars = Math.max(0.25, Math.round((edge === 'left' ? e - beat : beat - s)) / 4);
+  } else if (edge === 'right') {
+    const nb = Math.max(1, Math.round((beat - s) / 4));
+    if (b.repeat === 1) b.bars = nb;
+    else b.repeat = clamp(Math.round(nb / b.bars), 1, 64);
+  } else {
+    let d = Math.round((beat - s) / 4);  // compases recortados desde el inicio (negativo = alargar)
+    let shift = 0;
+    if (b.repeat === 1) {
+      const g = T(b.tid).info.grid;
+      d = clamp(d, g.first_bar - b.start, b.bars - 1);
+      b.start += d; b.bars -= d; shift = d;
+    } else {
+      const k = clamp(Math.round(d / b.bars), b.repeat - 64, b.repeat - 1);
+      b.repeat -= k; shift = k * b.bars;
+    }
+    if (it.kind === 'layer' && shift) {  // en las capas, lo que queda no se mueve de lugar
+      Object.assign(b, beatToSec(Math.max(0, L.st[b.sec] + b.at * 4 + shift * 4), L.st));
+    }
+  }
+  S.selected = { list: it.list, index: it.index };
+  changed();
+}
 
 function beatToSec(beat, st) {
   const used = ROLES.filter(r => S.proj[r].length);
@@ -75,7 +134,7 @@ function updateSelInfo() {
 
 // ------------------------------------------------------------------ bloques
 function newBlock(tid, start, bars, stems, extra = {}) {
-  return { tid, start, bars, repeat: 1, stems: { ...stems }, fade: 'none', filter: 'none', end: 'none', gain_db: 0, semis: 0, tempo_to: null, ...extra };
+  return { tid, start, bars, repeat: 1, stems: { ...stems }, fade: 'none', filter: 'none', end: 'none', gain_db: 0, semis: 0, tempo_to: null, space: 'none', space_amt: 0.5, ...extra };
 }
 const stemsOf = keys => Object.fromEntries(STEMS.map(([k]) => [k, keys.includes(k) ? 1 : 0]));
 const ALL = stemsOf(['vocals', 'drums', 'bass', 'other']);
@@ -102,14 +161,20 @@ function clampAll() {
       b.semis = clamp(Math.round(+b.semis || 0), -12, 12);
       if (b.tempo_to != null) b.tempo_to = clamp(+b.tempo_to, 50, 200);
       if (list === 'layers') b.at = Math.max(0, Math.round((+b.at || 0) * 4) / 4);
+      else b.overlap = Math.max(0, Math.round(+b.overlap || 0));
     }
   }
   for (const f of p.fx) {
     f.at = Math.round((+f.at || 0) * 4) / 4; f.gain_db = clamp(+f.gain_db || 0, -30, 12); f.bars = clamp(+f.bars || 1, 0.25, 32);
+    if (f.kind === 'kickfill') {
+      if (!S.config.kick_patterns[f.pattern]) f.pattern = S.config.default_kick;
+      f.bars = fill(f);
+      if (f.src !== 'sample' && !T(f.tid)) f.tid = S.mainTid;
+    }
     if (f.kind === 'repeat' && f.src !== 'sample') {
       if (!T(f.tid)) f.tid = S.mainTid;
       const g = T(f.tid).info.grid;
-      f.bar = clamp(Math.round((+f.bar || 0) * 4) / 4, g.first_bar, g.n_bars - 1);
+      f.bar = clamp(Math.round((+f.bar || 0) * 1000) / 1000, g.first_bar, g.n_bars - 1);
       f.stems = f.stems || { ...ALL };
     }
   }
@@ -131,34 +196,34 @@ function redo() { if (!S.future.length) return; const s = S.future.pop(); S.hist
 const gridKey = tid => { const g = T(tid).info.grid; return `${g.bpm.toFixed(4)}:${g.g0.toFixed(4)}`; };
 
 // ------------------------------------------------------------------ render de la interfaz
-function select(list, index, { reveal = false } = {}) {
+function select(list, index, { reveal = false, scroll = reveal } = {}) {
   S.selected = list ? { list, index } : null;
   $$('.block.selected').forEach(e => e.classList.remove('selected'));
   timeline.selectedKey = list ? `${list}:${index}` : null;
   timeline.draw();
   if (!list) return;
   const card = $(`.block[data-key="${list}:${index}"]`);
-  if (card) { card.classList.add('selected'); if (reveal) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  if (card) { card.classList.add('selected'); if (scroll) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   const b = blk(list, index);
-  if (reveal && b && b.tid && T(b.tid)) { showSource(b.tid); srcView.sel = { a: b.start, b: b.start + b.bars }; srcView.showBars(b.start, b.start + b.bars); updateSelInfo(); srcView.draw(); }
+  if (reveal && list !== 'fx' && b && b.tid && T(b.tid) && Number.isFinite(b.start)) { showSource(b.tid); srcView.sel = { a: b.start, b: b.start + b.bars }; srcView.showBars(b.start, b.start + b.bars); updateSelInfo(); srcView.draw(); }
 }
 
 function layout() {
   const p = S.proj, tm = tempoMap(p), st = sectionStarts(p), items = [];
-  let pos = 0;
-  for (const r of ROLES) p[r].forEach((b, i) => {
-    const nb = b.bars * b.repeat * 4;
+  for (const { b, role: r, index: i, start, len, prevEnd, prevLen } of placeBlocks(p)) {
     const other = b.tid !== S.mainTid ? ` · ${shortTitle(b.tid)}` : '';
     items.push({
-      kind: 'main', list: r, index: i, key: `${r}:${i}`, t0: tm.time(pos), t1: tm.time(pos + nb), color: ROLE_COLOR[r], reps: b.repeat,
+      kind: 'main', list: r, index: i, key: `${r}:${i}`, t0: tm.time(start), t1: tm.time(start + len), color: ROLE_COLOR[r], reps: b.repeat,
+      draggable: true, resizable: { left: true, right: true }, prevEnd, prevLen,
       label: (b.label || ROLE_NAME[r]) + (b.repeat > 1 ? ` ×${b.repeat}` : '') + (b.end && b.end !== 'none' ? ' ⚡' : ''),
-      sub: stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : ''),
+      sub: stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : '')
+        + (b.space && b.space !== 'none' ? ` · ${SPACE_SHORT[b.space]}` : '') + (b.overlap ? ` · entra ${b.overlap} c. antes` : ''),
     });
-    pos += nb;
-  });
+  }
   p.layers.forEach((L, i) => {
     const beat = st[L.sec] + L.at * 4, nb = L.bars * L.repeat * 4;
-    items.push({ kind: 'layer', list: 'layers', index: i, key: `layers:${i}`, t0: tm.time(beat), t1: tm.time(beat + nb), color: ROLE_COLOR.layer, reps: L.repeat, label: `${stemsShort(L.stems)} · ${shortTitle(L.tid)}${L.semis ? ` (${L.semis > 0 ? '+' : ''}${L.semis} st)` : ''}` });
+    items.push({ kind: 'layer', list: 'layers', index: i, key: `layers:${i}`, t0: tm.time(beat), t1: tm.time(beat + nb), color: ROLE_COLOR.layer, reps: L.repeat,
+      draggable: true, resizable: { left: true, right: true }, label: `${stemsShort(L.stems)} · ${shortTitle(L.tid)}${L.semis ? ` (${L.semis > 0 ? '+' : ''}${L.semis} st)` : ''}${L.space && L.space !== 'none' ? ` · ${SPACE_SHORT[L.space]}` : ''}` });
   });
   p.fx.forEach((f, i) => {
     const beat = st[f.sec] + f.at * 4;
@@ -166,7 +231,9 @@ function layout() {
     if (f.kind === 'sample') { const d = S.fxDur[f.path] || 1; if (fxAlign(f) === 'end') { t1 = t0; t0 = t1 - d; } else t1 = t0 + d; }
     else if (fxAlign(f) === 'end') { t1 = t0; t0 = tm.time(beat - f.bars * 4); }
     else t1 = tm.time(beat + f.bars * 4);
-    items.push({ kind: 'fx', list: 'fx', index: i, key: `fx:${i}`, t0, t1, color: ROLE_COLOR.fx, reps: 1, label: fxLabel(f) });
+    const gen = f.kind !== 'sample', endA = fxAlign(f) === 'end';
+    items.push({ kind: 'fx', list: 'fx', index: i, key: `fx:${i}`, t0, t1, color: ROLE_COLOR.fx, reps: 1, label: fxLabel(f),
+      draggable: true, resizable: f.kind === 'kickfill' ? {} : { left: gen && endA, right: gen && !endA } });
   });
   // Espacio previo: efectos que suenan antes del compás 1 (igual que el servidor, máx. 16 beats)
   const pre = Math.min(16 * 60 / p.bpm, Math.max(0, -Math.min(0, ...items.map(i => i.t0))));
@@ -175,23 +242,40 @@ function layout() {
   const end = Math.max(tm.mainEnd + pre, ...items.map(i => i.t1), S.prev && !S.stale ? S.prev.duration : 0);
   return { tm, tmv, pre, st, items, duration: end + 2 };
 }
-const fxAlign = f => f.align || (f.kind === 'sample' ? 'start' : f.kind === 'repeat' ? 'end' : S.config.generated_fx[f.kind]?.align || 'start');
+const fxAlign = f => (f.kind === 'kickfill' ? 'end' : f.align || (f.kind === 'sample' ? 'start' : f.kind === 'repeat' ? 'end' : S.config.generated_fx[f.kind]?.align || 'start'));
 const REPEAT_NAME = { slow: 'Repetición que se frena', fast: 'Repetición que acelera' };
-const fxLabel = f => f.kind !== 'repeat' ? (f.name || f.kind)
-  : `${REPEAT_NAME[f.direction] || 'Repetición'} · ${f.src === 'sample' ? (S.fxAll.find(x => x.path === f.path)?.name || 'pack') : `${shortTitle(f.tid)} c.${+(f.bar + 1).toFixed(2)}`}`;
+const kpat = f => S.config.kick_patterns[f.pattern] || S.config.kick_patterns[S.config.default_kick];
+const fill = f => kpat(f).len / 4;  // largo del remate de bombo, en compases (lo define el patrón)
+const packName = p => S.fxAll.find(x => x.path === p)?.name || 'pack';
+const fxLabel = f => f.kind === 'kickfill' ? `Remate de bombo ${f.pattern || S.config.default_kick} · ${fill(f)} c.${f.src === 'sample' ? ' · ' + packName(f.path) : ''}${f.duck !== false ? ' · sin batería' : ''}`
+  : f.kind !== 'repeat' ? (f.name || f.kind)
+  : `${REPEAT_NAME[f.direction] || 'Repetición'} · ${f.src === 'sample' ? packName(f.path) : `${shortTitle(f.tid)} c.${+(f.bar + 1).toFixed(2)}`}`;
+function defaultKickfill(extra = {}) {
+  const pattern = S.config.default_kick;
+  return { kind: 'kickfill', name: 'Remate de bombo', pattern, bars: S.config.kick_patterns[pattern].len / 4, src: 'song', tid: S.mainTid,
+    bar: mainInfo().suggest.intro_loop.start, duck: true, align: 'end', gain_db: 0, ...extra };
+}
+function fxBeforeStart(f) {  // ¿el efecto suena (al menos en parte) antes del compás 1?
+  const beat = sectionStarts(S.proj)[f.sec || 'intro'] + (+f.at || 0) * 4;
+  return fxAlign(f) === 'end' ? beat <= 0.01 : beat < 0;
+}
 function defaultRepeat(dir, extra = {}) {
   const first = S.proj.intro[0] || S.proj.song[0] || S.proj.outro[0];
   const base = first ? { tid: first.tid, bar: first.start, stems: { ...first.stems } } : { tid: S.mainTid, bar: 0, stems: { ...ALL } };
-  return { kind: 'repeat', name: REPEAT_NAME[dir], direction: dir, src: 'song', ...base, bars: 2, align: 'end', gain_db: 0, ...extra };
+  return { kind: 'repeat', name: REPEAT_NAME[dir], direction: dir, src: 'song', ...base, hit: 0.5, snap: true, bars: 2, align: 'end', gain_db: 0, ...extra };
 }
 
 function renderAll() {
   const p = S.proj;
   // tarjetas
   for (const list of ['intro', 'song', 'outro', 'layers']) {
-    $(`.section[data-sec=${list}] .blocks`).replaceChildren(...p[list].map((b, i) => blockCard(list, i, b)));
+    $(`.section[data-sec=${list}] .blocks`).replaceChildren(...(p[list].length ? p[list].map((b, i) => blockCard(list, i, b)) : [emptyHint(list)]));
   }
-  $(`.section[data-sec=fx] .blocks`).replaceChildren(...p.fx.map((f, i) => fxCard(i, f)));
+  $(`.section[data-sec=fx] .blocks`).replaceChildren(...(p.fx.length ? p.fx.map((f, i) => fxCard(i, f)) : [emptyHint('fx')]));
+  for (const list of [...ROLES, 'layers', 'fx']) {  // si la sección está vacía, el botón + ya está en la ayuda
+    const plus = $(`.section[data-sec=${list}] .sec-head .plus`);
+    if (plus) plus.classList.toggle('hidden', !p[list].length);
+  }
   const L = layout();
   for (const r of ROLES) {
     const bars = p[r].reduce((a, b) => a + b.bars * b.repeat, 0);
@@ -206,7 +290,7 @@ function renderAll() {
   $('#undo').disabled = S.history.length < 2; $('#redo').disabled = !S.future.length;
   // línea de tiempo
   S.lastPre = L.pre;
-  timeline.set({ items: L.items, tm: L.tmv, pre: L.pre, duration: L.duration, peaks: S.prev?.peaks || null, rate: S.prev?.peak_rate || 100, stale: S.stale, cursor: S.tlCursor + L.pre });
+  timeline.set({ items: L.items, tm: L.tmv, pre: L.pre, pad: 240 / p.bpm, duration: L.duration, peaks: S.prev?.peaks || null, rate: S.prev?.peak_rate || 100, stale: S.stale, cursor: S.tlCursor + L.pre });
   if (S.selected) select(S.selected.list, S.selected.index);
   updateMarks();
 }
@@ -232,18 +316,25 @@ function semisOptions(b) {
   return out;
 }
 
+const nearestAmt = v => AMOUNTS.reduce((a, [x]) => (Math.abs(x - (v ?? 0.5)) < Math.abs(a - (v ?? 0.5)) ? x : a), 0.5);
+const SPACE_SHORT = { reverb: 'reverb', echo: 'eco', reverb_echo: 'reverb + eco' };
+
 function blockCard(list, i, b) {
   const isLayer = list === 'layers', other = b.tid !== S.mainTid;
   const el = document.createElement('div');
   el.className = 'block'; el.dataset.key = `${list}:${i}`;
   el.style.setProperty('--sec', isLayer ? ROLE_COLOR.layer : ROLE_COLOR[list]);
   const owner = `snip:${list}:${i}`, playing = player.isPlaying(owner);
-  const advanced = (b.filter && b.filter !== 'none') || (b.end && b.end !== 'none') || b.gain_db || b.semis || b.tempo_to;
+  const hasSpace = b.space && b.space !== 'none';
+  const first = placeBlocks(S.proj)[0];
+  const canOverlap = !isLayer && !(first && first.role === list && first.index === i);
+  const advanced = (b.filter && b.filter !== 'none') || (b.end && b.end !== 'none') || b.gain_db || b.semis || b.tempo_to || hasSpace || b.overlap;
   el.innerHTML = `
     <div class="row">
       <button class="icon play ${playing ? 'on' : ''}" title="Escuchar en loop (al BPM del resultado)">${playing ? '■' : '▶'}</button>
       ${b.label && b.label !== ROLE_NAME[list] ? `<span class="chip">${esc(b.label)}</span>` : ''}
       ${other || isLayer ? `<span class="chip track" title="${esc(T(b.tid).info.title)}">${esc(shortTitle(b.tid))}</span>` : ''}
+      ${b.overlap ? `<span class="chip ov" title="Entra antes de que termine el bloque anterior y suenan juntos">solapa ${b.overlap} c.</span>` : ''}
       <span>Compás <input class="b-start" type="number" value="${b.start + 1}" title="Compás de inicio en la canción"></span>
       <span>largo <input class="b-bars" type="number" min="1" value="${b.bars}" title="Compases del loop"></span>
       <span>× <input class="b-rep" type="number" min="1" max="64" value="${b.repeat}" title="Repeticiones"></span>
@@ -269,6 +360,11 @@ function blockCard(list, i, b) {
         <span>Volumen <input class="b-gain" type="number" step="1" value="${b.gain_db || 0}"> dB</span>
       </div>
       <div class="row">
+        <span title="Reverb y eco: dan ambiente a la voz y su final sigue sonando cuando termina el bloque">Espacio <select class="b-space">${opt(SPACES, b.space || 'none')}</select></span>
+        ${hasSpace ? `<select class="b-amt">${opt(AMOUNTS, nearestAmt(b.space_amt))}</select>` : ''}
+        ${canOverlap ? `<span title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="1" value="${b.overlap || 0}"> compases antes</span>` : ''}
+      </div>
+      <div class="row">
         <span>Tono <select class="b-semis">${opt(semisOptions(b), b.semis || 0)}</select></span>
         ${other ? '<button class="btn ghost small suggest">Ajustar al tono</button>' : ''}
         ${isLayer ? '' : `<label class="check"><input type="checkbox" class="b-ramp" ${b.tempo_to ? 'checked' : ''}> Rampa de tempo hasta</label>
@@ -286,10 +382,13 @@ function blockCard(list, i, b) {
   num('.b-at', v => b.at = v - 1);
   num('.b-semis', v => b.semis = v);
   num('.b-tempo', v => b.tempo_to = v || null);
+  num('.b-ov', v => b.overlap = v);
   on('.b-sec', 'change', e => { b.sec = e.target.value; changed(); });
   on('.b-fade', 'change', e => { b.fade = e.target.value; changed(); });
   on('.b-filter', 'change', e => { b.filter = e.target.value; changed(); });
   on('.b-end', 'change', e => { b.end = e.target.value; changed(); });
+  on('.b-space', 'change', e => { b.space = e.target.value; changed(); });
+  on('.b-amt', 'change', e => { b.space_amt = +e.target.value; changed(); });
   on('.b-ramp', 'change', e => { b.tempo_to = e.target.checked ? (b.tempo_to || Math.round(S.proj.bpm + 5)) : null; changed(); });
   on('.suggest', 'click', () => {
     const opts = semisOptions(b).map(([s]) => s), k = T(b.tid).info.key, mk = mainInfo().key;
@@ -318,7 +417,8 @@ function fxCard(i, f) {
   const el = document.createElement('div');
   el.className = 'block fx'; el.dataset.key = `fx:${i}`;
   el.style.setProperty('--sec', ROLE_COLOR.fx);
-  const gen = f.kind !== 'sample', rep = f.kind === 'repeat';
+  const gen = f.kind !== 'sample', rep = f.kind === 'repeat', kick = f.kind === 'kickfill';
+  const kicks = [...S.fxAll].sort((a, b) => /kick|bombo/i.test(b.name) - /kick|bombo/i.test(a.name));
   el.innerHTML = `
     <div class="row">
       <button class="icon play" title="Escuchar">▶</button>
@@ -328,9 +428,15 @@ function fxCard(i, f) {
     <div class="row">
       <span>En <select class="f-sec">${opt(ROLES.map(r => [r, ROLE_NAME[r]]), f.sec)}</select></span>
       <span>compás <input class="f-at" type="number" step="0.25" value="${+(f.at + 1).toFixed(2)}"></span>
-      <select class="f-align" title="Qué parte del sonido cae en esa posición">${opt([['start', 'Empieza ahí'], ['end', 'Termina ahí']], fxAlign(f))}</select>
-      ${gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>` : ''}
+      ${kick ? '<span class="muted small" title="El patrón suena antes y el golpe final cae en este compás">remata ahí</span>'
+        : `<select class="f-align" title="Qué parte del sonido cae en esa posición">${opt([['start', 'Empieza ahí'], ['end', 'Termina ahí']], fxAlign(f))}</select>`}
+      ${kick ? `<span>Patrón <select class="f-kpat">${opt(Object.entries(S.config.kick_patterns).map(([id, p]) => [id, `${id} · ${p.name}`]), f.pattern || S.config.default_kick)}</select></span>`
+        : gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>` : ''}
       <span>Vol <input class="f-gain" type="number" step="1" value="${f.gain_db || 0}"> dB</span>
+    </div>
+    <div class="row">
+      <button class="btn ghost small before" title="Ubica el efecto para que termine justo donde empieza la canción">Antes de la canción</button>
+      ${fxBeforeStart(f) ? '<span class="hint">Suena antes del inicio de la canción</span>' : ''}
     </div>
     ${rep ? `<div class="row">
       <select class="f-dir">${opt([['slow', 'Se frena (rápido → tempo)'], ['fast', 'Acelera (tempo → rápido)']], f.direction || 'slow')}</select>
@@ -339,10 +445,30 @@ function fxCard(i, f) {
     <div class="row">${f.src === 'sample'
       ? `<select class="f-path" title="Sonido que se repite">${opt(S.fxAll.map(x => [x.path, x.name]), f.path)}</select>`
       : `<select class="f-tid">${opt(Object.keys(S.tracks).map(t => [t, shortTitle(t)]), f.tid)}</select>
-         <span>compás <input class="f-bar" type="number" step="0.25" value="${+(f.bar + 1).toFixed(2)}" title="Se repite 1 beat desde aquí"></span>
-         ${STEMS.map(([k, l, c]) => `<button class="stem ${f.stems?.[k] ? 'on' : ''}" data-k="${k}" style="--c:${c}">${l}</button>`).join('')}
+         <span>compás <input class="f-bar" type="number" step="0.01" value="${+(f.bar + 1).toFixed(3)}" title="Dónde empieza el golpe que se repite (admite decimales)"></span>
+         <button class="btn ghost small usecur" title="Haz clic en la onda justo sobre la nota y presiona aquí">Desde el cursor</button>
          <button class="btn ghost small usesel" title="Usar el inicio de la selección de la onda">Usar selección</button>`}
+    </div>
+    <div class="row">
+      <span>Golpe <select class="f-hit" title="Cuánto dura el sonido que se repite: más corto = solo la primera nota">${opt([[1, '1 beat'], [0.5, '1/2 beat'], [0.25, '1/4 beat'], [0.125, '1/8 beat']], f.hit ?? 1)}</select></span>
+      ${f.src === 'sample' ? '' : `<label class="check"><input type="checkbox" class="f-snap" ${f.snap !== false ? 'checked' : ''}> Ajustar al golpe</label>
+      ${STEMS.map(([k, l, c]) => `<button class="stem ${f.stems?.[k] ? 'on' : ''}" data-k="${k}" style="--c:${c}">${l}</button>`).join('')}`}
+    </div>` : ''}
+    ${kick ? `<div class="row">
+      <span>Bombo <select class="f-ksrc">${opt([['song', 'De la canción'], ['sample', 'De mi pack']], f.src || 'song')}</select></span>
+      ${f.src === 'sample' ? `<select class="f-kpath">${opt(kicks.map(x => [x.path, x.name]), f.path)}</select>` : ''}
+      <label class="check" title="Mientras suena el remate se silencia la batería de la canción; la voz y la melodía siguen"><input type="checkbox" class="f-duck" ${f.duck !== false ? 'checked' : ''}> Cortar la batería de la canción mientras suena</label>
     </div>` : ''}`;
+  if (kick) {
+    $('.f-kpat', el).onchange = e => { f.pattern = e.target.value; f.bars = fill(f); changed(); previewFxItem(f); };
+    $('.f-ksrc', el).onchange = e => {
+      f.src = e.target.value;
+      if (f.src === 'sample' && !f.path) f.path = kicks[0]?.path;
+      changed();
+    };
+    const kp = $('.f-kpath', el); if (kp) kp.onchange = e => { f.path = e.target.value; changed(); };
+    $('.f-duck', el).onchange = e => { f.duck = e.target.checked; changed(); };
+  }
   const num = (sel, fn) => { const e = $(sel, el); if (e) e.addEventListener('change', ev => { fn(+ev.target.value); changed(); }); };
   if (rep) {
     num('.f-bar', v => f.bar = v - 1);
@@ -360,12 +486,24 @@ function fxCard(i, f) {
       const s = srcView.sel; if (!s) return toast('Primero selecciona un compás en la onda');
       Object.assign(f, { tid: S.srcTid, bar: s.a }); changed();
     };
+    const uc = $('.usecur', el); if (uc) uc.onclick = () => {
+      const g = T(S.srcTid).info.grid, t = player.isPlaying('src') ? player.time() : S.cursor;
+      Object.assign(f, { tid: S.srcTid, bar: (t - g.g0) / g.bar }); changed();
+      toast(`Golpe desde ${fmtTime(t)}${f.snap !== false ? ' (se ajusta al inicio exacto del sonido)' : ''}`);
+    };
+    $('.f-hit', el).onchange = e => { f.hit = +e.target.value; changed(); };
+    const sn = $('.f-snap', el); if (sn) sn.onchange = e => { f.snap = e.target.checked; changed(); };
   }
   num('.f-at', v => f.at = v - 1);
   num('.f-bars', v => f.bars = v);
   num('.f-gain', v => f.gain_db = v);
   $('.f-sec', el).onchange = e => { f.sec = e.target.value; changed(); };
-  $('.f-align', el).onchange = e => { f.align = e.target.value; changed(); };
+  $('.before', el).onclick = () => {
+    const first = ROLES.find(r => S.proj[r].length) || 'song';
+    Object.assign(f, { align: 'end', sec: first, at: 0 });
+    changed(); toast('El efecto termina justo donde empieza la canción; el archivo exportado empieza con él');
+  };
+  const fa = $('.f-align', el); if (fa) fa.onchange = e => { f.align = e.target.value; changed(); };
   $('.dup', el).onclick = () => { S.proj.fx.splice(i + 1, 0, structuredClone(f)); changed(); };
   $('.del', el).onclick = () => { S.proj.fx.splice(i, 1); S.selected = null; changed(); };
   $('.play', el).onclick = () => previewFxItem(f);
@@ -431,7 +569,7 @@ async function previewFx(kind, path, bars = 2) {
   } catch (e) { toast(e.message, true); }
 }
 async function previewFxItem(f) {
-  if (f.kind !== 'repeat') return previewFx(f.kind, f.path, f.bars);
+  if (f.kind !== 'repeat' && f.kind !== 'kickfill') return previewFx(f.kind, f.path, f.bars);
   try {
     const r = await api.post('/api/fx/preview', { fx: f, bpm: S.proj.bpm });
     player.play(await player.decode(await r.arrayBuffer()), 'fx');
@@ -457,7 +595,7 @@ document.addEventListener('player', () => {
   }
 });
 document.addEventListener('keydown', e => {
-  if (!S.proj || e.target.closest('input,select,textarea') || $('#batch').open) return;
+  if (!S.proj || e.target.closest('input,select,textarea') || $('dialog[open]:not(.tour)')) return;
   if (e.code === 'Space') { e.preventDefault(); if (player.isPlaying('prev') || (S.prevBuf && !player.isPlaying('src') && document.activeElement?.closest?.('.arrangement'))) $('#play-prev').click(); else $('#play-src').click(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
@@ -550,56 +688,287 @@ $('#tpl-del').onclick = async () => {
   await api.del(`/api/templates/${encodeURIComponent(id)}`); await loadTemplates('dj32');
 };
 
-// ------------------------------------------------------------------ efectos de sonido
-function addFx(f) {
-  const L = layout();
-  const beat = Math.round(L.tm.beatAt(S.tlCursor));
-  S.proj.fx.push({ gain_db: 0, bars: 1, ...f, ...beatToSec(beat, L.st) });
-  changed(); select('fx', S.proj.fx.length - 1);
-  const pos = S.proj.fx[S.proj.fx.length - 1];
-  toast(`«${f.name}» en ${ROLE_NAME[pos.sec]}, compás ${+(pos.at + 1).toFixed(2)}`);
+// ------------------------------------------------------------------ ventana: agregar efecto
+const FXD = { when: 'start', how: 'auto' };
+$$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+
+function hookBeat() {  // beat de salida donde suena el coro de la canción principal (si está en el arreglo)
+  const h = mainInfo().suggest.hook;
+  for (const { b, role, start } of placeBlocks(S.proj)) {
+    if (role === 'song' && b.tid === S.mainTid && h.start >= b.start && h.start < b.start + b.bars) return start + (h.start - b.start) * 4;
+  }
+  return null;
 }
-function renderFxGen() {
-  const box = $('#fx-gen');
-  box.innerHTML = '<span class="muted small">Generados:</span>';
-  for (const [k, v] of Object.entries(S.config.generated_fx)) {
-    const d = document.createElement('span'); d.className = 'fxchip';
-    d.innerHTML = `<button class="icon" title="Escuchar">▶</button><span>${esc(v.name)}</span><button class="icon add" title="Agregar en el cursor">+</button>`;
+function fxWhenOptions() {
+  const st = sectionStarts(S.proj), L = layout(), o = [['start', 'Inicio de la canción', 0]];
+  if (S.proj.intro.length && S.proj.song.length) o.push(['song', 'Cuando entra la canción', st.song]);
+  const hb = hookBeat();
+  if (hb != null) o.push(['hook', 'Coro', hb]);
+  const cb = Math.round(L.tm.beatAt(S.tlCursor));
+  o.push(['cursor', `Cursor (compás ${+(cb / 4 + 1).toFixed(2)})`, cb]);
+  return o;
+}
+function renderFxWhere() {
+  const opts = fxWhenOptions();
+  if (!opts.some(o => o[0] === FXD.when)) FXD.when = 'start';
+  $('#fx-when').innerHTML = '<span class="wlabel">Momento</span>' +
+    opts.map(([id, l]) => `<button class="opt ${FXD.when === id ? 'on' : ''}" data-when="${id}">${esc(l)}</button>`).join('');
+  $('#fx-how').innerHTML = '<span class="wlabel">Cómo</span>' +
+    [['auto', 'Automático'], ['end', 'Termina justo ahí (suena antes)'], ['start', 'Empieza justo ahí']]
+      .map(([id, l]) => `<button class="opt ${FXD.how === id ? 'on' : ''}" data-how="${id}">${l}</button>`).join('');
+  $$('#fx-when [data-when]').forEach(b => b.onclick = () => { FXD.when = b.dataset.when; renderFxWhere(); });
+  $$('#fx-how [data-how]').forEach(b => b.onclick = () => { FXD.how = b.dataset.how; renderFxWhere(); });
+}
+function addFxNow(f) {
+  const L = layout(), opt = fxWhenOptions().find(o => o[0] === FXD.when) || ['start', '', 0];
+  const align = FXD.how === 'auto' ? fxAlign(f) : FXD.how;
+  S.proj.fx.push({ gain_db: 0, bars: 1, ...f, align, ...beatToSec(opt[2], L.st) });
+  $('#fx-dlg').close();
+  changed(); select('fx', S.proj.fx.length - 1, { reveal: true });
+  const nf = S.proj.fx[S.proj.fx.length - 1];
+  toast(`«${fxLabel(nf)}» agregado${fxBeforeStart(nf) ? '. Suena antes del inicio de la canción' : ` en ${ROLE_NAME[nf.sec]}, compás ${+(nf.at + 1).toFixed(2)}`}`);
+}
+function fxOptRow(title, desc, onPlay, onAdd, extra = null) {
+  const d = document.createElement('div'); d.className = 'fxopt';
+  d.innerHTML = `<button class="icon play" title="Escuchar">▶</button><div class="t"><b></b><small></small></div><span class="ex"></span><button class="btn small add">Agregar</button>`;
+  $('b', d).textContent = title; $('small', d).textContent = desc;
+  $('.play', d).onclick = onPlay; $('.add', d).onclick = onAdd;
+  if (extra) $('.ex', d).append(extra);
+  return d;
+}
+const GEN_DESC = { riser: 'Ruido que sube y termina en el punto elegido.', downlifter: 'Ruido que baja después del punto elegido.',
+  impact: 'Golpe grave con ruido, para marcar una entrada.', subdrop: 'Grave que cae, para un drop.' };
+function buildFxLists() {
+  $('#fx-trans').replaceChildren(
+    fxOptRow(REPEAT_NAME.slow, 'Un golpe se repite rápido y desacelera hasta el tempo. Repite el primer beat de lo que entra.',
+      () => previewFxItem(defaultRepeat('slow')), () => addFxNow(defaultRepeat('slow'))),
+    fxOptRow(REPEAT_NAME.fast, 'Un golpe se repite al tempo y acelera hasta que entra la canción.',
+      () => previewFxItem(defaultRepeat('fast')), () => addFxNow(defaultRepeat('fast'))),
+    fxOptRow('Remate de bombo', 'El bombo hace el ritmo de dembow, se va llenando y remata fuerte en el punto elegido (por ejemplo el coro).',
+      () => previewFxItem(defaultKickfill()), () => addFxNow(defaultKickfill())));
+  $('#fx-gen').replaceChildren(...Object.entries(S.config.generated_fx).map(([k, v]) => {
     const bars = k === 'riser' || k === 'downlifter' ? 2 : 1;
-    d.firstChild.onclick = () => previewFx(k, null, bars);
-    $('.add', d).onclick = () => { if (!S.proj) return; addFx({ kind: k, name: v.name, bars }); };
-    box.append(d);
-  }
-  for (const dir of ['slow', 'fast']) {
-    const d = document.createElement('span'); d.className = 'fxchip rep';
-    d.innerHTML = `<button class="icon" title="Escuchar">▶</button><span>⟳ ${REPEAT_NAME[dir]}</span><button class="icon add" title="Agregar: termina en el cursor (por defecto, justo donde empieza la canción)">+</button>`;
-    d.title = dir === 'slow' ? 'Un golpe corto que se repite rápido y se va frenando hasta el tempo de la canción. Usa el primer beat de lo que entra (cámbialo en la tarjeta).'
-      : 'Un golpe que se repite al tempo y acelera hasta que entra la canción.';
-    d.firstChild.onclick = () => { if (S.proj) previewFxItem(defaultRepeat(dir)); };
-    $('.add', d).onclick = () => { if (S.proj) addFx(defaultRepeat(dir)); };
-    box.append(d);
-  }
+    return fxOptRow(v.name, GEN_DESC[k] || '', () => previewFx(k, null, bars), () => addFxNow({ kind: k, name: v.name, bars }));
+  }));
 }
+function openFxDialog() {
+  if (!S.proj) return;
+  FXD.when = S.tlCursor > 0.01 ? 'cursor' : 'start'; FXD.how = 'auto';
+  buildFxLists(); renderFxWhere();
+  if (!S.fxLoaded) { S.fxLoaded = true; searchFx(); }
+  $('#fx-dlg').showModal();
+}
+$$('#fx-dlg .tab-btn').forEach(b => b.onclick = () => {
+  $$('#fx-dlg .tab-btn').forEach(x => x.classList.toggle('on', x === b));
+  $$('#fx-dlg .tabpane').forEach(p => p.classList.toggle('hidden', p.dataset.pane !== b.dataset.tab));
+  if (b.dataset.tab === 'pack') $('#fx-q').focus();
+});
+$('#add-fx').onclick = openFxDialog;
 let fxTimer;
 async function searchFx() {
   const list = await api.get('/api/fx?q=' + encodeURIComponent($('#fx-q').value.trim())).catch(() => []);
   const box = $('#fx-list');
-  if (!list.length) { box.innerHTML = `<div class="muted small">No hay efectos${S.config.fx_dirs.length ? '' : ' (no encontré una carpeta de efectos en Música)'}.</div>`; return; }
+  if (!list.length) { box.innerHTML = `<div class="muted small">No hay efectos${S.config.fx_dirs.length ? '' : ' (no encontré una carpeta de efectos junto a la app)'}.</div>`; return; }
   box.replaceChildren(...list.map(f => {
-    const d = document.createElement('div'); d.className = 'fxrow';
-    d.innerHTML = `<button class="icon" title="Escuchar">▶</button><span class="n"></span><small></small><button class="btn ghost small rep" title="Usar este sonido como repetición que se frena">⟳</button><button class="btn ghost small add">+ Agregar</button>`;
-    $('.rep', d).onclick = () => { if (S.proj) addFx(defaultRepeat('slow', { src: 'sample', path: f.path })); };
-    $('.n', d).textContent = f.name; $('small', d).textContent = f.folder;
-    d.firstChild.onclick = () => previewFx('sample', f.path);
-    $('.add', d).onclick = async () => {
-      if (!S.proj) return;
+    const rep = document.createElement('button');
+    rep.className = 'btn ghost small rep'; rep.textContent = 'Como repetición'; rep.title = 'Usar este sonido en una repetición que se frena';
+    rep.onclick = () => addFxNow(defaultRepeat('slow', { src: 'sample', path: f.path }));
+    return fxOptRow(f.name, f.folder, () => previewFx('sample', f.path), async () => {
       if (!S.fxDur[f.path]) { try { const b = await player.load(`/api/fx/audio?path=${encodeURIComponent(f.path)}`); S.fxDur[f.path] = b.duration; } catch { } }
-      addFx({ kind: 'sample', path: f.path, name: f.name, align: 'start' });
-    };
-    return d;
+      addFxNow({ kind: 'sample', path: f.path, name: f.name, align: 'start' });
+    }, rep);
   }));
 }
 $('#fx-q').addEventListener('input', () => { clearTimeout(fxTimer); fxTimer = setTimeout(searchFx, 200); });
+
+// ------------------------------------------------------------------ asistente: agregar capa o bloque
+const WZ = {};
+const STEM_OPTS = [['V', 'Solo voz', ['vocals']], ['DBO', 'Instrumental', ['drums', 'bass', 'other']], ['D', 'Batería', ['drums']],
+  ['DB', 'Batería y bajo', ['drums', 'bass']], ['ALL', 'Todo', ['vocals', 'drums', 'bass', 'other']]];
+const WZ_TITLE = { layer: 'Agregar capa', intro: 'Agregar bloque a la intro', song: 'Agregar parte de la canción', outro: 'Agregar bloque a la outro' };
+const WZ_DESC = {
+  layer: 'Una capa suena encima del arreglo, por ejemplo la acapella del coro sobre la batería o la voz de otra canción.',
+  intro: 'Un bloque es un trozo de una canción que se repite. Lo típico en una intro es batería sola y después ir sumando bajo y melodía.',
+  song: 'Agrega la canción completa o una parte, por ejemplo el coro, para repetirlo o cambiar el orden.',
+  outro: 'La outro sirve para mezclar saliendo. Lo típico es quitar la voz y terminar con batería sola.',
+};
+function wizParts(tid) {
+  const i = T(tid).info, sg = i.suggest, g = i.grid, out = [];
+  if (WZ.kind === 'block' && WZ.sec === 'song') out.push({ id: 'full', label: 'Canción completa', name: 'Canción', start: sg.song_start, bars: g.n_bars - sg.song_start });
+  out.push({ id: 'hook', label: '★ Coro', name: 'Coro', start: sg.hook.start, bars: sg.hook.bars });
+  if (WZ.kind === 'block' && WZ.sec !== 'song') {
+    const lp = WZ.sec === 'outro' ? sg.outro_loop : sg.intro_loop;
+    out.push({ id: 'loop', label: WZ.sec === 'outro' ? 'Loop sugerido para outro' : 'Loop sugerido para intro', name: 'Loop', start: lp.start, bars: lp.bars });
+  }
+  i.sections.forEach((s, k) => out.push({ id: 's' + k, label: `${s.label} · c.${s.start + 1}–${s.end}`, name: s.label, start: s.start, bars: s.end - s.start }));
+  if (srcView.sel && S.srcTid === tid && Number.isFinite(srcView.sel.a) && Number.isFinite(srcView.sel.b)) out.push({ id: 'sel', label: `Mi selección · c.${srcView.sel.a + 1}–${srcView.sel.b}`, name: 'Selección', start: srcView.sel.a, bars: srcView.sel.b - srcView.sel.a });
+  return out;
+}
+function bestShift(tid) {  // transposición más cercana a un tono compatible con la canción principal
+  const k = T(tid).info.key, mk = mainInfo().key;
+  if (!k || !mk) return { semis: 0, key: mk };
+  let best = [camDist(k.camelot, mk.camelot), 0, 0];
+  for (let s = -5; s <= 6; s++) { const d = camDist(camelot((k.pc + s + 12) % 12, k.mode), mk.camelot); if (d < best[0] || (d === best[0] && Math.abs(s) < best[1])) best = [d, Math.abs(s), s]; }
+  return { semis: best[2], key: mk };
+}
+function openWizard(kind, sec = null, preset = {}) {
+  if (!S.proj) return;
+  Object.assign(WZ, { kind, sec, tid: preset.tid || (kind === 'layer' && S.srcTid ? S.srcTid : S.mainTid), adjust: true, reps: 1, pos: 'end', search: false,
+    space: kind === 'layer' ? 'reverb_echo' : 'none', amt: 0.5 });
+  const parts = wizParts(WZ.tid);
+  WZ.partId = kind === 'block' ? (sec === 'song' ? 'full' : 'loop') : (parts.some(p => p.id === 'sel') ? 'sel' : 'hook');
+  WZ.stems = kind === 'layer' ? 'V' : sec === 'song' ? 'ALL' : 'D';
+  if (kind === 'layer') {  // dónde: el cursor si lo hay; si no, la intro desde el compás 9 (estilo Hype) o la canción
+    const L = layout(), introBars = S.proj.intro.reduce((a, b) => a + b.bars * b.repeat, 0);
+    if (S.tlCursor > 0.01) { const p = beatToSec(Math.round(L.tm.beatAt(S.tlCursor) / 4) * 4, L.st); WZ.wsec = p.sec; WZ.wat = Math.max(0, p.at); }
+    else if (introBars) { WZ.wsec = 'intro'; WZ.wat = introBars >= 16 ? 8 : 0; }
+    else { WZ.wsec = 'song'; WZ.wat = 0; }
+  }
+  renderWizard();
+  if (!$('#wiz').open) $('#wiz').showModal();
+}
+function chip(attr, val, label, on) { return `<button class="opt ${on ? 'on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`; }
+function renderWizard() {
+  const dlg = $('#wiz'), key = WZ.kind === 'layer' ? 'layer' : WZ.sec;
+  const parts = wizParts(WZ.tid);
+  if (!parts.some(p => p.id === WZ.partId)) WZ.partId = parts[0].id;
+  const part = parts.find(p => p.id === WZ.partId);
+  const ti = T(WZ.tid).info, pb = S.proj.bpm, used = ROLES.filter(r => S.proj[r].length);
+  const info = [];
+  if (Math.abs(ti.grid.bpm - pb) > 0.05) info.push(`Se ajusta de ${ti.grid.bpm.toFixed(1)} a ${pb.toFixed(1)} BPM.`);
+  let keyRow = '';
+  if (WZ.tid !== S.mainTid) {
+    const s = bestShift(WZ.tid);
+    keyRow = s.semis
+      ? `<label class="check"><input type="checkbox" id="wz-adjust" ${WZ.adjust ? 'checked' : ''}> Ajustar el tono (${s.semis > 0 ? '+' : ''}${s.semis} semitonos para calzar con ${esc(s.key.name)} · ${esc(s.key.camelot)})</label>`
+      : '<span class="muted small">El tono ya es compatible con la canción principal.</span>';
+  }
+  dlg.innerHTML = `
+    <div class="dlg-head"><h2>${WZ_TITLE[key]}</h2><button class="icon" data-close>✕</button></div>
+    <p class="muted small">${WZ_DESC[key]}</p>
+    <div class="wstep"><span class="wnum">1</span><div class="wbody"><div class="wlabel">Canción</div>
+      <div class="wrow">${Object.keys(S.tracks).map(t => chip('tid', t, (t === S.mainTid ? '★ ' : '') + shortTitle(t), t === WZ.tid)).join('')}
+        <button class="opt ghost" data-search>Buscar otra canción…</button></div>
+      <div class="wsearch ${WZ.search ? '' : 'hidden'}"><input id="wz-q" placeholder="Nombre de la canción o carpeta" spellcheck="false"><div class="wresults" id="wz-res"></div></div>
+    </div></div>
+    <div class="wstep"><span class="wnum">2</span><div class="wbody"><div class="wlabel">Parte</div>
+      <div class="wrow">${parts.map(p => chip('part', p.id, p.label, p.id === WZ.partId)).join('')}</div>
+    </div></div>
+    <div class="wstep"><span class="wnum">3</span><div class="wbody"><div class="wlabel">Qué suena</div>
+      <div class="wrow">${STEM_OPTS.map(([id, l]) => chip('stems', id, l, id === WZ.stems)).join('')}
+        <button class="btn ghost small" id="wz-play">▶ Escuchar</button></div>
+    </div></div>
+    <div class="wstep"><span class="wnum">4</span><div class="wbody"><div class="wlabel">${WZ.kind === 'layer' ? 'Dónde y cuánto' : 'Cuánto y dónde'}</div>
+      <div class="wrow">
+        <span>Repetir <input type="number" id="wz-reps" min="1" max="64" value="${WZ.reps}"> ${WZ.reps === 1 ? 'vez' : 'veces'} = ${part.bars * WZ.reps} compases</span>
+        ${WZ.kind === 'layer'
+          ? `<span>· suena en <select id="wz-sec">${used.map(r => `<option value="${r}" ${r === WZ.wsec ? 'selected' : ''}>${ROLE_NAME[r]}</option>`).join('')}</select>
+             desde el compás <input type="number" id="wz-at" min="1" step="1" value="${WZ.wat + 1}"></span>
+             ${hookBeat() != null ? '<button class="opt" id="wz-onhook">Sobre el coro de la canción</button>' : ''}`
+          : `${chip('pos', 'end', 'Al final de la sección', WZ.pos === 'end')}${chip('pos', 'start', 'Al principio', WZ.pos === 'start')}`}
+      </div>
+      ${WZ.kind === 'layer' ? `<div class="wrow"><span class="wlabel" title="Reverb y eco dan ambiente a la voz, como en las intros Hype">Espacio</span>
+        ${SPACES.map(([id, l]) => chip('space', id, l, id === WZ.space)).join('')}
+        ${WZ.space !== 'none' ? '<span class="gsep"></span>' + AMOUNTS.map(([v, l]) => chip('amt', v, l, v === WZ.amt)).join('') : ''}
+      </div>` : ''}
+    </div></div>
+    <div class="winfo">${info.join(' ')} ${keyRow}</div>
+    <div class="dlg-foot"><button class="btn ghost" data-close>Cancelar</button><span class="grow"></span><button class="btn primary" id="wz-add">Agregar</button></div>`;
+  $$('[data-close]', dlg).forEach(b => b.onclick = () => dlg.close());
+  $$('[data-tid]', dlg).forEach(b => b.onclick = () => { WZ.tid = b.dataset.tid; renderWizard(); });
+  $$('[data-part]', dlg).forEach(b => b.onclick = () => { WZ.partId = b.dataset.part; renderWizard(); });
+  $$('[data-stems]', dlg).forEach(b => b.onclick = () => { WZ.stems = b.dataset.stems; renderWizard(); });
+  $$('[data-pos]', dlg).forEach(b => b.onclick = () => { WZ.pos = b.dataset.pos; renderWizard(); });
+  $$('[data-space]', dlg).forEach(b => b.onclick = () => { WZ.space = b.dataset.space; renderWizard(); });
+  $$('[data-amt]', dlg).forEach(b => b.onclick = () => { WZ.amt = +b.dataset.amt; renderWizard(); });
+  $('[data-search]', dlg).onclick = () => { WZ.search = !WZ.search; renderWizard(); if (WZ.search) $('#wz-q').focus(); };
+  $('#wz-reps').onchange = e => { WZ.reps = clamp(Math.round(+e.target.value) || 1, 1, 64); renderWizard(); };
+  const adj = $('#wz-adjust'); if (adj) adj.onchange = e => { WZ.adjust = e.target.checked; };
+  const ws = $('#wz-sec'); if (ws) ws.onchange = e => { WZ.wsec = e.target.value; WZ.wat = 0; renderWizard(); };
+  const wa = $('#wz-at'); if (wa) wa.onchange = e => { WZ.wat = Math.max(0, Math.round(+e.target.value) - 1); };
+  const oh = $('#wz-onhook'); if (oh) oh.onclick = () => { const p = beatToSec(hookBeat(), sectionStarts(S.proj)); WZ.wsec = p.sec; WZ.wat = p.at; renderWizard(); };
+  $('#wz-play').onclick = () => playBlock(wizBlock(), 'wiz');
+  $('#wz-add').onclick = wizAdd;
+  let t;
+  $('#wz-q').oninput = () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      const q = $('#wz-q').value.trim(), box = $('#wz-res');
+      const res = q.length < 2 ? [] : await api.get('/api/library?q=' + encodeURIComponent(q)).catch(() => []);
+      box.replaceChildren(...res.slice(0, 30).map(r => {
+        const d = document.createElement('div'); d.className = 'brow';
+        d.innerHTML = '<span class="n"></span><small></small>';
+        $('.n', d).textContent = r.name; $('small', d).textContent = r.folder;
+        d.onclick = async () => {
+          dlg.close();
+          const keep = { kind: WZ.kind, sec: WZ.sec };
+          await openPath(r.path, r.name, 'add');
+          if (S.lastAddedTid) openWizard(keep.kind, keep.sec, { tid: S.lastAddedTid });
+        };
+        return d;
+      }));
+    }, 200);
+  };
+}
+function wizBlock() {
+  const part = wizParts(WZ.tid).find(p => p.id === WZ.partId);
+  const stems = stemsOf(STEM_OPTS.find(s => s[0] === WZ.stems)[2]);
+  const extra = { repeat: WZ.reps, space: WZ.space, space_amt: WZ.amt };
+  if (WZ.adjust && WZ.tid !== S.mainTid) extra.semis = bestShift(WZ.tid).semis;
+  if (WZ.kind === 'block' && WZ.sec === 'song') extra.label = part.name;
+  return newBlock(WZ.tid, part.start, part.bars, stems, extra);
+}
+function wizAdd() {
+  const b = wizBlock();
+  let list, idx;
+  if (WZ.kind === 'layer') { Object.assign(b, { sec: WZ.wsec, at: WZ.wat }); list = 'layers'; S.proj.layers.push(b); idx = S.proj.layers.length - 1; }
+  else { list = WZ.sec; if (WZ.pos === 'start') { S.proj[list].unshift(b); idx = 0; } else { S.proj[list].push(b); idx = S.proj[list].length - 1; } }
+  $('#wiz').close();
+  if (player.isPlaying('wiz')) player.stop();
+  changed(); select(list, idx, { reveal: true });
+  toast(WZ.kind === 'layer' ? `Capa agregada en ${ROLE_NAME[b.sec]}, compás ${b.at + 1}. Puedes moverla en la línea de tiempo.` : `Bloque agregado a ${ROLE_NAME[list]}`);
+}
+$$('[data-addblk]').forEach(b => b.onclick = () => openWizard('block', b.dataset.addblk));
+$('#add-layer').onclick = () => openWizard('layer');
+
+// ------------------------------------------------------------------ ayuda en secciones vacías
+const HINT = {
+  intro: ['La intro suena antes de la canción y sirve para mezclar entrando. Elige una plantilla arriba o agrega un bloque.', '+ Agregar bloque', () => openWizard('block', 'intro')],
+  song: ['Aquí va la canción. Agrégala completa o por partes.', '+ Agregar la canción', () => openWizard('block', 'song')],
+  outro: ['La outro es opcional y sirve para mezclar saliendo con un final largo de batería o instrumental.', '+ Agregar bloque', () => openWizard('block', 'outro')],
+  layers: ['Las capas suenan encima del arreglo. Sirven para poner la acapella del coro sobre la batería o la voz de otra canción (mashup).', '+ Agregar capa', () => openWizard('layer')],
+  fx: ['Agrega una transición antes de la canción, un riser antes del drop o sonidos de tu pack.', '+ Agregar efecto', () => openFxDialog()],
+};
+function emptyHint(list) {
+  const [txt, btn, fn] = HINT[list], d = document.createElement('div');
+  d.className = 'empty-hint';
+  d.innerHTML = '<p></p><button class="btn small"></button>';
+  $('p', d).textContent = txt; $('button', d).textContent = btn; $('button', d).onclick = fn;
+  return d;
+}
+
+// ------------------------------------------------------------------ guía de la primera vez
+const TOUR = [
+  { t: 'La canción separada', el: '#wave-src', d: 'Arriba ves la canción dividida en voz, batería, bajo y otros, con la grilla de compases. Puedes escucharla y seleccionar partes arrastrando sobre la onda.' },
+  { t: 'Tu versión', el: '.arrangement', d: 'Abajo se arma el resultado, que ya trae una intro hecha con una plantilla. Usa los botones + de cada sección para agregar bloques, capas o efectos. En la línea de tiempo puedes arrastrar los bloques, y con doble clic acortarlos o alargarlos.' },
+  { t: 'Escucha y exporta', el: '#render', d: 'Genera la vista previa para escuchar el resultado y después exporta. El archivo se guarda con sus tags, la carátula y un XML para importarlo en rekordbox.' },
+];
+function showTour(i = 0) {
+  const s = TOUR[i], dlg = $('#tour');
+  $$('.tour-hl').forEach(e => e.classList.remove('tour-hl'));
+  const el = $(s.el);
+  if (el) { el.classList.add('tour-hl'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  dlg.innerHTML = `<div class="tour-step">Paso ${i + 1} de ${TOUR.length}</div><h3></h3><p></p>
+    <div class="dlg-foot"><button class="btn ghost small" data-t="skip">Cerrar guía</button><span class="grow"></span>
+    ${i ? '<button class="btn small" data-t="back">Atrás</button>' : ''}<button class="btn primary small" data-t="next">${i === TOUR.length - 1 ? 'Listo' : 'Siguiente'}</button></div>`;
+  $('h3', dlg).textContent = s.t; $('p', dlg).textContent = s.d;
+  $('[data-t=skip]', dlg).onclick = endTour;
+  const back = $('[data-t=back]', dlg); if (back) back.onclick = () => showTour(i - 1);
+  $('[data-t=next]', dlg).onclick = () => (i === TOUR.length - 1 ? endTour() : showTour(i + 1));
+  if (!dlg.open) dlg.show();
+}
+function endTour() { $('#tour').close(); $$('.tour-hl').forEach(e => e.classList.remove('tour-hl')); store.set('tour_done', true); }
+$('#help').onclick = () => (S.proj ? showTour(0) : toast('Abre una canción para ver la guía'));
 
 // ------------------------------------------------------------------ canciones / proyecto
 function showOnly(id) { ['#empty', '#editor'].forEach(s => $(s).classList.toggle('hidden', s !== id)); }
@@ -642,6 +1011,7 @@ async function openPath(path, name, mode = 'new') {
   try {
     const tid = await analyzePath(path, name);
     if (mode === 'add' && S.proj) {
+      S.lastAddedTid = tid;
       if (S.tracks[tid]) { setProgress(false); showSource(tid); return toast('Esa canción ya está en el proyecto'); }
       await loadTrackData(tid);
       setProgress(false);
@@ -669,6 +1039,7 @@ async function startProject(tid) {
     proj = saved.proj;
   }
   if (!proj) proj = await api.postJSON(`/api/track/${tid}/template`, { template: 'dj32' });
+  if (repairProject(proj, tid)) toast('Reparé este proyecto guardado: la canción había quedado dentro de la intro o la outro');
   S.proj = proj;
   S.history = []; S.future = [];
   showOnly('#editor');
@@ -676,7 +1047,24 @@ async function startProject(tid) {
   $('#play-prev').disabled = true;
   $('#ex-result').classList.add('hidden');
   changed();
-  if (!S.fxLoaded) { S.fxLoaded = true; searchFx(); }
+  if (!store.get('tour_done', false)) setTimeout(() => showTour(0), 700);
+}
+
+// Proyectos guardados con un bug anterior del arrastre: la canción quedaba dentro de la intro o la outro.
+// Si la sección Canción está vacía, se devuelve la canción a su lugar sin cambiar el orden de lo demás.
+function repairProject(p, tid) {
+  if (p.song?.length) return false;
+  const isSong = b => b.label === 'Canción' || (b.tid === tid && b.bars >= 32 && b.repeat === 1
+    && ['vocals', 'drums', 'bass', 'other'].every(k => b.stems?.[k]));
+  for (const sec of ['intro', 'outro']) {
+    const i = (p[sec] || []).findIndex(isSong);
+    if (i < 0) continue;
+    const before = p[sec].slice(0, i), song = p[sec][i], after = p[sec].slice(i + 1);
+    if (sec === 'intro') { p.intro = before; p.song = [song]; p.outro = [...after, ...(p.outro || [])]; }
+    else { p.intro = [...(p.intro || []), ...before]; p.song = [song]; p.outro = after; }
+    return true;
+  }
+  return false;
 }
 
 function renderTrackInfo() {
@@ -933,7 +1321,6 @@ $('#b-start').onclick = async () => {
     $('#ex-suffix').value = prefs.suffix ?? ' (Extended Mix)';
     $('#ex-xml').checked = prefs.xml ?? true;
     S.fxAll = await api.get('/api/fx').catch(() => []);
-    renderFxGen();
     await loadTemplates();
   } catch (e) { toast('No se pudo conectar con el servidor: ' + e.message, true); }
 })();

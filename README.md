@@ -42,16 +42,26 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
   By default only the intro is built and the song plays through to its natural ending. Outros are optional,
   through the "con outro" templates or blocks added by hand.
 - A structure editor splits the song into sections so you can remove, repeat or reorder parts.
-- The output timeline has Main, Layers and FX lanes. Layers and effects can be dragged and snap to the beat.
+- The output timeline has Intro / Outro, Song, Layers and FX lanes. Every block can be dragged, and a double-click lets you
+  resize it from its edges, as in a DAW. Dragging a main block changes its order, and layers and effects snap
+  to the beat.
+- Each section has a "+" button with a short assistant for adding blocks, layers and effects, and a three-step
+  guide explains the screen the first time.
 - Undo and redo.
 
 ### Effects
 - Per-block filter sweeps (low-pass and high-pass), fades, drum rolls (build-ups), stutter, a silent beat
   before the drop, and echo out.
+- Reverb and tempo-synced echo on any block or layer, in three amounts. The tail keeps ringing after the block
+  ends, so the last word fades out naturally.
 - Sound effects from your own sample folder, placed on an exact bar.
 - Generated riser, downlifter, impact and sub drop, synced to the tempo.
 - Slow-down repeat. A short hit repeats fast and slows down until it lands exactly on the song's tempo,
   and a speed-up version does the opposite. It works well as a transition entry and can play before bar 1.
+- Kick fill. The kick plays a pattern that fills up over one or two bars and lands hard on the chosen bar,
+  for example the chorus. There are eight patterns, from a dembow that fills up to quarter notes into
+  sixteenths, triplets or a smooth acceleration. The kick is taken from the song's drums or from your own samples, and the song's
+  drums can be muted while the fill plays.
 
 ### Tempo and key
 - Change the BPM of the whole result while keeping the key (Rubber Band).
@@ -66,7 +76,8 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
   compatible key based on the Camelot wheel.
 
 ### Hype intro
-- Templates place the chorus a cappella over the intro drums, with a drum roll right before the song comes in.
+- Templates place the chorus a cappella over the intro drums, with reverb and echo on the vocal and a drum roll
+  right before the song comes in.
 
 ### Manual beat grid
 - A metronome plays over the song to check the grid, and also over the result preview.
@@ -163,26 +174,48 @@ The interface is in Spanish. Button names appear below as they show in the app, 
    The first analysis takes 30 to 50 seconds on a GPU and is cached after that.
 2. Check the BPM and the grid. If something is off, see [Adjusting the beat grid](#adjusting-the-beat-grid).
 3. The DJ 32 template is applied by default. It builds a 32-bar intro (drums, then bass, then melody)
-   followed by the full song. To change it, pick another template or edit the blocks. Drag over the waveform
-   to select bars and use "Añadir selección a" (add selection to) Intro, Canción (song) or Outro.
+   followed by the full song. To change it, pick another template or use the "+ Bloque" button of each
+   section. It opens a short assistant where you pick the song, the part (chorus, a detected section or the
+   suggested loop), what plays (vocals only, instrumental, drums and so on) and how many times it repeats.
+   You can also drag over the waveform to select bars and use "Añadir selección a" (add selection to).
    To add an outro, pick a "con outro" template or add blocks to the Outro section. When an outro exists,
    the "Sugerida" (suggested) song button ends the song where the drums stop, so the outro comes in clean.
 4. Each block has a play button that loops it at the result tempo.
 5. Click "Generar vista previa" (generate preview) to hear everything, then "Exportar".
 
+The first time you open a song, a short three-step guide explains the screen. The "Guía" button in the top bar
+shows it again.
+
+### Editing on the timeline
+
+- Drag a main block to change its order. A white line shows where it will land, and dropping it on another
+  section moves it there.
+- Drop a block on the Song lane to put it in the song, or on the Intro / Outro lane before or after the song.
+- Drag a block left within its own place to make it overlap the previous one, as in a DJ mix. The song can
+  come in a few bars before the intro ends, and both play together. The card also has "Entra N compases antes"
+  (comes in N bars earlier) under "Efectos y tono".
+- Double-click a block to edit its length. Yellow handles appear on its edges.
+- Drag the right edge to lengthen or shorten it. On a loop that repeats, this adds or removes repetitions.
+- Drag the left edge to trim the start of a fragment. Layers keep the rest of the fragment in place.
+- Generated effects (riser, slow-down repeat and others) change their length from their free edge.
+- The purple area at the left is the space before the song starts. Effects dropped there play before bar 1.
+
 ### Hype intro
 
 Apply the **Hype 32** or **Hype 16** template. They play the song's drums with the chorus a cappella on top.
-The chorus is detected automatically and marked on the waveform. You can move the chorus layer on the timeline
-or choose another part with "Usar selección" (use selection).
+The chorus is detected automatically and marked on the waveform, and the vocal comes with reverb and echo.
+You can move the chorus layer on the timeline, choose another part with "Usar selección" (use selection), or
+change the effect under "Espacio" (space) in "Efectos y tono" (effects and key).
 
 ### Mashups
 
-1. With a project open, search for another song and click "+ Al proyecto" (add to project), or drag it into
-   the window.
-2. Select bars from that song and click **Acapella** or **Capa** (layer). The layer is placed at the timeline cursor.
-3. The layer is stretched to the project tempo and transposed to a compatible key when needed. Under
-   "Efectos y tono" (effects and key) you can choose a different transposition, and the compatible options are marked.
+1. Click **+ Agregar capa** (add layer) in the Layers panel.
+2. In step 1, click "Buscar otra canción…" (find another song) and pick it. It is analyzed and added to the project.
+3. Choose the part (the chorus is detected automatically), what plays (usually vocals only) and where it goes.
+   The assistant shows how the layer will be adjusted, for example "from 118 to 95 BPM" and a transposition
+   to a compatible key, which you can turn off.
+4. Under "Efectos y tono" (effects and key) on the layer card you can choose a different transposition later,
+   and the compatible options are marked.
 
 ### Tempo transitions
 
@@ -191,9 +224,16 @@ Add a block to the outro (a drum loop, for example), open "Efectos y tono", enab
 
 ### Sound effects
 
-Click on the timeline to place the cursor and add effects from the panel at the bottom. Effects set to
-"Termina ahí" (ends there), such as risers and the slow-down repeat, finish at the cursor, so place it right
-where the drop or the song comes in.
+Click **+ Agregar efecto** (add effect) in the Effects panel. The window has three tabs, Transiciones
+(transitions), Generados (generated) and Mi pack (your own samples), and every sound can be previewed.
+Under "Dónde va" (where it goes) you choose the moment (start of the song, where the song comes in after the
+intro, the chorus or the timeline cursor) and whether the effect ends right there, so it plays before, or starts
+there. The effect card also has an "Antes de la canción" (before the song) button.
+
+For the slow-down repeat you can pick the exact sound that repeats. Click on the waveform right on the note
+and press "Desde el cursor" (from the cursor) in the effect card. "Golpe" (hit) sets how long that sound
+lasts, from one beat down to 1/8 of a beat to keep only the first note, and "Ajustar al golpe" (snap to hit)
+moves the position to the exact start of the sound.
 
 Effect folders are detected automatically. Any folder next to the project whose name contains "efecto", "fx"
 or "sample" is used, and you can also list folders in `settings.json` (see [Configuration](#configuration)).

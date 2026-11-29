@@ -17,6 +17,7 @@
   <label class="btn ghost" for="file">Abrir archivo…</label>
   <input type="file" id="file" accept="audio/*,.flac,.m4a" hidden>
   <button class="btn ghost" id="open-batch" title="Procesar varias canciones con una plantilla">Lote…</button>
+  <button class="btn ghost" id="help" title="Ver la guía rápida">Guía</button>
 </header>
 
 <main>
@@ -126,11 +127,13 @@
 
       <div class="arr">
         <div class="section" data-sec="intro">
-          <div class="sec-head"><h3><i class="dot intro"></i>Intro</h3><span class="muted small sec-sum"></span></div>
+          <div class="sec-head"><h3><i class="dot intro"></i>Intro</h3><span class="muted small sec-sum"></span>
+            <button class="btn small plus" data-addblk="intro" title="Agregar un bloque a la intro">+ Bloque</button></div>
           <div class="blocks"></div>
         </div>
         <div class="section" data-sec="song">
-          <div class="sec-head"><h3><i class="dot song"></i>Canción</h3><span class="muted small sec-sum"></span></div>
+          <div class="sec-head"><h3><i class="dot song"></i>Canción</h3><span class="muted small sec-sum"></span>
+            <button class="btn small plus" data-addblk="song" title="Agregar una parte a la canción">+ Bloque</button></div>
           <div class="songtools">
             <button class="btn ghost small" id="song-suggested" title="Sin outro: la canción hasta su final. Con outro: hasta donde termina la batería, para que la outro entre limpia">Sugerida</button>
             <button class="btn ghost small" id="song-full">Completa</button>
@@ -139,32 +142,24 @@
           <div class="blocks"></div>
         </div>
         <div class="section" data-sec="outro">
-          <div class="sec-head"><h3><i class="dot outro"></i>Outro</h3><span class="muted small sec-sum"></span></div>
+          <div class="sec-head"><h3><i class="dot outro"></i>Outro</h3><span class="muted small sec-sum"></span>
+            <button class="btn small plus" data-addblk="outro" title="Agregar un bloque a la outro">+ Bloque</button></div>
           <div class="blocks"></div>
         </div>
       </div>
 
       <div class="arr2">
         <div class="section" data-sec="layers">
-          <div class="sec-head"><h3><i class="dot layer"></i>Capas</h3><span class="muted small">Suenan encima del arreglo · arrástralas en la línea de tiempo</span></div>
+          <div class="sec-head"><h3><i class="dot layer"></i>Capas</h3>
+            <button class="btn small plus" id="add-layer" title="Una capa suena encima del arreglo (acapella, mashup)">+ Agregar capa</button></div>
           <div class="blocks"></div>
         </div>
         <div class="section" data-sec="fx">
-          <div class="sec-head"><h3><i class="dot fx"></i>Efectos</h3><span class="muted small">Agrégalos desde el panel de abajo</span></div>
+          <div class="sec-head"><h3><i class="dot fx"></i>Efectos</h3>
+            <button class="btn small plus" id="add-fx" title="Transiciones, risers, impactos o sonidos de tu pack">+ Agregar efecto</button></div>
           <div class="blocks"></div>
         </div>
       </div>
-    </div>
-
-    <!-- efectos de sonido -->
-    <div class="card fxbrowser">
-      <div class="sec-head">
-        <h2>Efectos de sonido</h2>
-        <span class="muted small">Se agregan en el <span class="c-cursor">cursor</span> de la línea de tiempo (haz clic en ella para moverlo)</span>
-      </div>
-      <div class="fxgen" id="fx-gen"></div>
-      <input id="fx-q" placeholder="Buscar en tu pack de efectos…" spellcheck="false">
-      <div class="fxlist" id="fx-list"></div>
     </div>
 
     <!-- exportar -->
@@ -186,6 +181,31 @@
     </div>
   </section>
 </main>
+
+<!-- agregar efecto -->
+<dialog id="fx-dlg" class="wizard">
+  <div class="dlg-head"><h2>Agregar efecto</h2><button class="icon" data-close>✕</button></div>
+  <div class="tabs">
+    <button class="tab-btn on" data-tab="trans">Transiciones</button>
+    <button class="tab-btn" data-tab="gen">Generados</button>
+    <button class="tab-btn" data-tab="pack">Mi pack</button>
+  </div>
+  <div class="tabpane" data-pane="trans"><p class="muted small">Entradas y remates para transicionar o marcar la llegada de una parte.</p><div class="fxopts" id="fx-trans"></div></div>
+  <div class="tabpane hidden" data-pane="gen"><p class="muted small">Efectos creados al tempo del arreglo.</p><div class="fxopts" id="fx-gen"></div></div>
+  <div class="tabpane hidden" data-pane="pack">
+    <input id="fx-q" placeholder="Buscar en tu pack de efectos…" spellcheck="false">
+    <div class="fxlist" id="fx-list"></div>
+  </div>
+  <h3>Dónde va</h3>
+  <div class="wrow" id="fx-when"></div>
+  <div class="wrow" id="fx-how"></div>
+</dialog>
+
+<!-- asistente para agregar capas y bloques -->
+<dialog id="wiz" class="wizard"></dialog>
+
+<!-- guía de la primera vez -->
+<dialog id="tour" class="tour"></dialog>
 
 <!-- procesar en lote -->
 <dialog id="batch">
