@@ -45,7 +45,7 @@ def loudness(x):
 
 
 # ---------------------------------------------------------------- filtros
-def _biquad(kind, f, q=0.8):
+def _biquad(kind, f, q=0.707):
     w = 2 * np.pi * np.clip(f, 10, SR * 0.45) / SR
     cw, sw = np.cos(w), np.sin(w)
     alpha = sw / (2 * q)
@@ -63,10 +63,13 @@ FILTERS = {
     "lp_close": ("lp", 20000, 250),    # se va cerrando
     "hp_open": ("hp", 1200, 20),       # entra sin graves y aparecen
     "hp_close": ("hp", 20, 1200),      # se van los graves
+    "bp_close": ("bp", 0, 0),          # «teléfono»: se van los graves y los agudos, quedan los medios
+    "bass_kill": ("hp", 20, 300),      # quitar graves de golpe (como el corte de graves de un mixer)
 }
+OPENING = {"lp_open", "hp_open"}       # filtros que actúan al comienzo del bloque (los demás, al final)
 
 
-def sweep(x, f0, f1, kind, curve=None, chunk=256):
+def sweep(x, f0, f1, kind, curve=None, chunk=256, q=0.707):
     """Filtro biquad con frecuencia de corte que barre exponencialmente de f0 a f1.
     `curve` (0..1 por muestra) permite controlar el avance; por defecto lineal."""
     n = x.shape[1]
@@ -86,16 +89,21 @@ def sweep(x, f0, f1, kind, curve=None, chunk=256):
             y[:, i:i + chunk] = x[:, i:i + chunk]
             zi[:] = 0
             continue
-        b, a = _biquad(kind, f)
+        b, a = _biquad(kind, f, q)
         y[:, i:i + chunk], zi = lfilter(b, a, x[:, i:i + chunk], axis=1, zi=zi)
     return y
 
 
-def apply_filter(x, name, curve=None):
+def apply_filter(x, name, curve=None, q=0.707):
+    """`q` = resonancia (0.707 sin resonancia; más alto = el barrido «silba» en la frecuencia de corte)."""
     if name not in FILTERS:
         return x
     kind, f0, f1 = FILTERS[name]
-    return sweep(x, f0, f1, kind, curve)
+    if name == "bp_close":
+        return sweep(sweep(x, 20, 700, "hp", curve, q=q), 20000, 2200, "lp", curve, q=q)
+    if name == "bass_kill":
+        q = 0.707   # corte seco: sin resonancia
+    return sweep(x, f0, f1, kind, curve, q=q)
 
 
 def onepole_lp(x, f):

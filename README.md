@@ -54,8 +54,11 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
 - Undo and redo.
 
 ### Effects
-- Per-block filter sweeps (low-pass and high-pass), fades, drum rolls (build-ups), stutter, a silent beat
-  before the drop, and echo out.
+- Per-block filters for the transition into the next part. Low-pass and high-pass sweeps, a telephone filter
+  that leaves only the mids, and a sudden bass cut like the low EQ kill on a DJ mixer. Each filter can act on
+  the whole block or only on its last 1, 2, 4 or 8 bars (the first ones for filters that open), with an
+  optional resonance.
+- Fades, drum rolls (build-ups), stutter, a silent beat before the drop, and echo out.
 - Reverb and tempo-synced echo on any block or layer, in three amounts. The tail keeps ringing after the block
   ends, so the last word fades out naturally.
 - Sound effects from your own sample folder, placed on an exact bar.

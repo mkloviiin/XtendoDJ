@@ -242,7 +242,8 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
     t = np.clip((np.arange(buf.shape[1]) - pre) / max(1, core), 0, 1).astype(np.float32)
     flt = b.get("filter") or "none"
     if flt != "none":
-        buf = dsp.apply_filter(buf, flt, curve=t)
+        buf = dsp.apply_filter(buf, flt, curve=filter_curve(b, flt, buf.shape[1], pre, core, total_beats, beat_pos),
+                               q=float(b.get("filter_q") or 0.707))
     fade = b.get("fade") or "none"
     if fade == "in":
         buf *= t ** 2
@@ -261,6 +262,21 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
         wet[:, -k:] *= np.linspace(1, 0, k, dtype=np.float32)
         extra.append((off + n, wet[:, n:]))
     return buf, off, extra
+
+
+def filter_curve(b, flt, n, pre, core, total_beats, beat_pos):
+    """Avance del filtro (0..1) en cada muestra del bloque. `filter_bars` limita el barrido a los
+    primeros compases (filtros que se abren) o a los últimos (los que se cierran, para pasar a lo que viene)."""
+    i = np.arange(n, dtype=np.float32)
+    fb = float(b.get("filter_bars") or 0)
+    L = min(fb * 4, total_beats) if fb > 0 else total_beats
+    if flt in dsp.OPENING:
+        a, e = pre, (beat_pos(L) if L < total_beats else pre + core)
+    else:
+        a, e = (beat_pos(total_beats - L) if L < total_beats else pre), pre + core
+    if flt == "bass_kill":   # de golpe (30 ms para que no haga «click»)
+        e = a + int(0.03 * SR)
+    return np.clip((i - a) / max(1, e - a), 0, 1)
 
 
 # ---------------------------------------------------------------- FX

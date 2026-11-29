@@ -1,5 +1,5 @@
 // XtendoDJ — lógica de la interfaz
-import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks, SNAPS, MIN_BARS, snap, snapBeats, snapStep, qBars, snapBarsStep } from './util.js';
+import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, FILTER_OPENING, FILTER_Q, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks, SNAPS, MIN_BARS, snap, snapBeats, snapStep, qBars, snapBarsStep } from './util.js';
 import { player } from './player.js';
 import { WaveView } from './waveview.js';
 import { Timeline } from './timeline.js';
@@ -140,6 +140,28 @@ function updateSelInfo() {
 }
 
 // ------------------------------------------------------------------ bloques
+// Filtro del bloque: tipo, dónde actúa (todo el bloque o los últimos/primeros compases) y resonancia
+function filterControls(b) {
+  const f = b.filter || 'none', opening = FILTER_OPENING.includes(f);
+  const spans = [['', 'todo el bloque'], ...[1, 2, 4, 8].map(n => [n, opening ? (n === 1 ? 'el primer compás' : `los primeros ${n} c.`) : (n === 1 ? 'el último compás' : `los últimos ${n} c.`)])];
+  if (b.filter_bars && !spans.some(([v]) => +v === +b.filter_bars)) spans.push([b.filter_bars, `${opening ? 'los primeros' : 'los últimos'} ${fmtB(b.filter_bars)} c.`]);
+  return `<span title="Filtro: para pasar a lo que viene, usa uno que se cierre en los últimos compases (y uno que se abra al comienzo del bloque siguiente)">Filtro <select class="b-filter">${opt(FILTERS, f)}</select></span>
+    ${f === 'none' ? '' : `<span>en <select class="b-fspan" title="${opening ? 'Se abre durante estos compases del comienzo' : 'Actúa solo en estos compases del final; antes suena normal'}">${opt(spans, b.filter_bars || '')}</select></span>`}
+    ${f === 'none' || f === 'bass_kill' ? '' : `<select class="b-fq" title="Resonancia: el barrido «silba» en la frecuencia de corte">${opt(FILTER_Q, nearestQ(b.filter_q))}</select>`}`;
+}
+const nearestQ = q => FILTER_Q.reduce((a, [v]) => Math.abs(v - (+q || 0.707)) < Math.abs(a - (+q || 0.707)) ? v : a, FILTER_Q[0][0]);
+function bindFilter(el, b) {
+  const f = $('.b-filter', el), sp = $('.b-fspan', el), q = $('.b-fq', el);
+  if (f) f.onchange = e => {
+    b.filter = e.target.value;
+    if (b.filter === 'none') { b.filter_bars = null; b.filter_q = null; }
+    else if (b.filter === 'bass_kill' && !b.filter_bars) b.filter_bars = 1;   // lo típico: sin graves el último compás
+    changed();
+  };
+  if (sp) sp.onchange = e => { b.filter_bars = +e.target.value || null; changed(); };
+  if (q) q.onchange = e => { b.filter_q = +e.target.value === 0.707 ? null : +e.target.value; changed(); };
+}
+
 function newBlock(tid, start, bars, stems, extra = {}) {
   return { tid, start, bars, repeat: 1, stems: { ...stems }, fade: 'none', filter: 'none', end: 'none', gain_db: 0, semis: 0, tempo_to: null, space: 'none', space_amt: 0.5, ...extra };
 }
@@ -170,6 +192,8 @@ function clampAll() {
       b.bars = clamp(q4(b.bars) || 1, MIN_BARS, g.n_bars - g.first_bar);
       b.start = clamp(q4(b.start), g.first_bar, g.n_bars - b.bars);
       b.repeat = clamp(Math.round(b.repeat) || 1, 1, 64);
+      if (!b.filter || b.filter === 'none') { b.filter_bars = null; b.filter_q = null; }
+      else { b.filter_bars = +b.filter_bars ? clamp(q4(b.filter_bars), MIN_BARS, 512) : null; b.filter_q = +b.filter_q ? clamp(+b.filter_q, 0.5, 8) : null; }
       b.gain_db = clamp(+b.gain_db || 0, -30, 12);
       b.semis = clamp(Math.round(+b.semis || 0), -12, 12);
       if (b.tempo_to != null) b.tempo_to = clamp(+b.tempo_to, 50, 200);
@@ -386,10 +410,10 @@ function blockCard(list, i, b) {
     </div>` : ''}
     <details ${advanced ? 'open' : ''}><summary>Efectos y tono</summary>
       <div class="row">
-        <select class="b-filter" title="Barrido de filtro a lo largo del bloque">${opt(FILTERS, b.filter || 'none')}</select>
         <select class="b-end" title="Qué pasa al final del bloque">${opt(ENDS, b.end || 'none')}</select>
         <span>Volumen <input class="b-gain" type="number" step="1" value="${b.gain_db || 0}"> dB</span>
       </div>
+      <div class="row">${filterControls(b)}</div>
       <div class="row">
         <span title="Reverb y eco: dan ambiente a la voz y su final sigue sonando cuando termina el bloque">Espacio <select class="b-space">${opt(SPACES, b.space || 'none')}</select></span>
         ${hasSpace ? `<select class="b-amt">${opt(AMOUNTS, nearestAmt(b.space_amt))}</select>` : ''}
@@ -420,7 +444,7 @@ function blockCard(list, i, b) {
   num('.b-ov', v => b.overlap = v);
   on('.b-sec', 'change', e => { b.sec = e.target.value; changed(); });
   on('.b-fade', 'change', e => { b.fade = e.target.value; changed(); });
-  on('.b-filter', 'change', e => { b.filter = e.target.value; changed(); });
+  bindFilter(el, b);
   on('.b-end', 'change', e => { b.end = e.target.value; changed(); });
   on('.b-space', 'change', e => { b.space = e.target.value; changed(); });
   on('.b-amt', 'change', e => { b.space_amt = +e.target.value; changed(); });
@@ -486,7 +510,7 @@ function repeatBlockCard(list, i, b) {
       <div class="row">
         <span title="Reverb y eco: la cola sigue sonando cuando entra el bloque siguiente">Espacio <select class="b-space">${opt(SPACES, b.space || 'none')}</select></span>
         ${b.space && b.space !== 'none' ? `<select class="b-amt">${opt(AMOUNTS, nearestAmt(b.space_amt))}</select>` : ''}
-        <select class="b-filter" title="Barrido de filtro a lo largo del bloque">${opt(FILTERS, b.filter || 'none')}</select>
+        ${filterControls(b)}
       </div>
       <div class="row">
         <select class="b-fade">${opt(FADES, b.fade || 'none')}</select>
@@ -509,7 +533,7 @@ function repeatBlockCard(list, i, b) {
   });
   on('.b-space', 'change', e => { b.space = e.target.value; changed(); });
   on('.b-amt', 'change', e => { b.space_amt = +e.target.value; changed(); });
-  on('.b-filter', 'change', e => { b.filter = e.target.value; changed(); });
+  bindFilter(el, b);
   on('.r-dir', 'change', e => { b.direction = e.target.value; b.label = REPEAT_NAME[b.direction]; changed(); });
   on('.r-src', 'change', e => { b.src = e.target.value; if (b.src === 'sample' && !b.path) b.path = S.fxAll[0]?.path; changed(); });
   on('.r-path', 'change', e => { b.path = e.target.value; changed(); });

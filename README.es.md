@@ -56,8 +56,11 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 - Deshacer y rehacer.
 
 ### Efectos
-- Por bloque hay barridos de filtro (low-pass y high-pass), fades, redoble (build-up), stutter, silencio
-  antes del drop y echo out.
+- Filtros por bloque para pasar a la parte siguiente. Barridos low-pass y high-pass, un filtro de teléfono
+  que deja solo los medios y un corte seco de graves como el de un mixer DJ. Cada filtro puede actuar en todo
+  el bloque o solo en sus últimos 1, 2, 4 u 8 compases (los primeros, en los filtros que se abren), con
+  resonancia opcional.
+- Fades, redoble (build-up), stutter, silencio antes del drop y echo out.
 - Reverb y eco sincronizado al tempo en cualquier bloque o capa, con tres intensidades. La cola sigue sonando
   después de que termina el bloque, así la última palabra se desvanece de forma natural.
 - Efectos de sonido desde tu propia carpeta de samples, ubicados en el compás exacto.

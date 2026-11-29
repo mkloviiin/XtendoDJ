@@ -107,7 +107,7 @@ def _repeat_block(track, spec):
             "stems": dict(spec.get("stems") or stems_of("D")), "direction": spec.get("direction", "slow"),
             "src": spec.get("src", "song"), "path": spec.get("path"), "bar": bar, "hit": spec.get("hit", 0.5),
             "snap": spec.get("snap", True), "fade": spec.get("fade", "none"), "filter": spec.get("filter", "none"),
-            "end": "none", "gain_db": spec.get("gain_db", 0), "semis": 0, "tempo_to": None,
+            "filter_bars": spec.get("filter_bars"), "filter_q": spec.get("filter_q"), "end": "none", "gain_db": spec.get("gain_db", 0), "semis": 0, "tempo_to": None,
             "space": spec.get("space") or "none", "space_amt": spec.get("space_amt") or 0.5, "curve": spec.get("curve"),
             "overlap": spec.get("overlap", 0), "anchor": spec.get("anchor", "intro_loop")}
 
@@ -125,6 +125,7 @@ def _block(track, spec):
     stems = stems_of(spec["mask"]) if "mask" in spec else dict(spec["stems"])
     return {"tid": track.tid, "start": start, "bars": L, "repeat": rep, "stems": stems,
             "fade": spec.get("fade", "none"), "filter": spec.get("filter", "none"),
+            "filter_bars": spec.get("filter_bars"), "filter_q": spec.get("filter_q"),
             "end": spec.get("end", "none"), "gain_db": spec.get("gain_db", 0), "semis": 0,
             "tempo_to": spec.get("tempo_to"), "space": spec.get("space", "none"),
             "space_amt": spec.get("space_amt", 0.5), "overlap": spec.get("overlap", 0), "anchor": spec["anchor"]}
@@ -179,13 +180,14 @@ def from_project(project, track, name):
     def spec(b, role):
         if b.get("kind") == "repeat":
             out = {k: b.get(k) for k in ("kind", "direction", "src", "path", "hit", "snap", "bars", "stems",
-                                         "fade", "filter", "gain_db", "overlap", "curve", "space", "space_amt")}
+                                         "fade", "filter", "filter_bars", "filter_q", "gain_db", "overlap", "curve",
+                                         "space", "space_amt")}
             out.update(anchor="intro_loop", bar_offset=float(b.get("bar", 0)) - anc["intro_loop"]["start"])
             return out
         a = b.get("anchor") if b.get("anchor") in anc else _DEFAULT_ANCHOR[role]
         out = {"anchor": a, "offset": float(b["start"]) - anc[a]["start"], "bars": float(b["bars"]),
                "repeat": int(b["repeat"]), "stems": b["stems"]}
-        for k in ("fade", "filter", "end", "gain_db", "tempo_to", "space", "space_amt", "overlap"):
+        for k in ("fade", "filter", "filter_bars", "filter_q", "end", "gain_db", "tempo_to", "space", "space_amt", "overlap"):
             if b.get(k) not in (None, "none", 0):
                 out[k] = b[k]
         return out

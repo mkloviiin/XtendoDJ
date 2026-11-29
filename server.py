@@ -70,6 +70,8 @@ class Block(BaseModel):
     stems: Dict[str, float]
     fade: str = "none"
     filter: str = "none"
+    filter_bars: Optional[float] = Field(None, ge=0.0625, le=512)   # el filtro actúa solo en los últimos/primeros N compases
+    filter_q: Optional[float] = Field(None, ge=0.5, le=8)           # resonancia del filtro
     end: str = "none"
     gain_db: float = Field(0, ge=-30, le=12)
     semis: float = Field(0, ge=-12, le=12)
