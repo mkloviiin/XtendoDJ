@@ -45,7 +45,10 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 - El editor de estructura divide la canción por secciones para quitar, repetir o reordenar partes.
 - La línea de tiempo del resultado tiene carriles Intro / Outro, Canción, Capas y FX. Todos los bloques se arrastran, y con
   doble clic se estiran o acortan desde sus bordes, como en un DAW. Arrastrar un bloque principal cambia su
-  orden, y las capas y los efectos se ajustan al beat.
+  orden, y todos los bloques, capas y efectos se ajustan al beat, así que largos y posiciones como 0,5 o 1,25
+  compases funcionan en todas partes.
+- Si hay un proyecto abierto y eliges otra canción en el buscador, la app pregunta si agregarla al proyecto
+  actual o empezar uno nuevo.
 - Cada sección tiene un botón "+" con un asistente corto para agregar bloques, capas y efectos, y una guía de
   tres pasos explica la pantalla la primera vez.
 - Deshacer y rehacer.
@@ -57,13 +60,16 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   después de que termina el bloque, así la última palabra se desvanece de forma natural.
 - Efectos de sonido desde tu propia carpeta de samples, ubicados en el compás exacto.
 - Riser, downlifter, impacto y sub drop generados y ajustados al tempo.
-- Repetición que se frena. Un golpe corto se repite rápido y desacelera hasta caer justo en el tempo de la
-  canción, y la versión que acelera hace lo inverso. Sirve como entrada de transición y puede sonar antes
-  del compás 1.
-- Remate de bombo. El bombo hace un patrón que se va llenando durante uno o dos compases y remata fuerte en el
-  compás elegido, por ejemplo el coro. Hay ocho patrones, desde un dembow que se llena hasta negras que pasan
-  a semicorcheas, tresillos o una aceleración pareja. El bombo sale de la batería de la canción o de tus samples,
-  y la batería de la canción se puede cortar mientras suena.
+- Repetición que se frena, como bloque de la intro. Un golpe corto se repite rápido y desacelera hasta caer
+  justo en el bloque siguiente, y la versión que acelera hace lo inverso. Se agrega con "+ Bloque" en la Intro
+  (o en la Outro). Al acortar el bloque la curva se mantiene y se corta, así un frenado de dos compases puede
+  terminar al primero. También acepta reverb, eco y filtro como cualquier otro bloque.
+- Remate de bombo. El bombo hace un patrón que se va llenando y remata fuerte en el compás elegido, por
+  ejemplo el coro. Hay 10 patrones, desde dembows que se llenan y negras que pasan a semicorcheas hasta
+  tresillos y un ritardando. El remate dura desde un cuarto de compás hasta cuatro compases y el final queda
+  igual con cualquier largo. El bombo sale de la batería de la canción o de tus samples y lleva más ataque.
+  Por defecto solo se corta la batería de la canción mientras suena, y se pueden dejar la caja y los hi-hats
+  debajo para que no quede vacío.
 
 ### Tempo y tono
 - Cambio del BPM de todo el resultado manteniendo el tono (Rubber Band).
@@ -196,6 +202,7 @@ superior la vuelve a mostrar.
   La canción puede entrar unos compases antes de que termine la intro y suenan juntas. La tarjeta también
   tiene "Entra N compases antes" en "Efectos y tono".
 - Haz doble clic en un bloque para editar su largo. Aparecen tiradores amarillos en sus bordes.
+- Los campos de compás de las tarjetas admiten cuartos de compás, así 0.5 es medio compás y 0.25 es un beat.
 - Arrastra el borde derecho para alargarlo o acortarlo. En un loop que se repite, agrega o quita repeticiones.
 - Arrastra el borde izquierdo para recortar el inicio del fragmento. En las capas, el resto del fragmento se
   queda en su lugar.
@@ -234,8 +241,9 @@ Mi pack (tus propios samples), y todos los sonidos se pueden escuchar antes. En 
 y si el efecto termina justo ahí, para que suene antes, o empieza ahí. La tarjeta del efecto también tiene un
 botón "Antes de la canción".
 
-En la repetición que se frena puedes elegir el sonido exacto que se repite. Haz clic en la onda justo sobre
-la nota y presiona "Desde el cursor" en la tarjeta del efecto. "Golpe" define cuánto dura ese sonido, desde
+Las repeticiones que se frenan o aceleran son bloques de la intro. Se agregan con "+ Bloque" en la Intro,
+eligiendo como tipo "Repetición que se frena" o "Repetición que acelera". En su tarjeta puedes elegir el
+sonido exacto que se repite. Haz clic en la onda justo sobre la nota y presiona "Desde el cursor". "Golpe" define cuánto dura ese sonido, desde
 un beat hasta 1/8 de beat para quedarte solo con la primera nota, y "Ajustar al golpe" lleva la posición al
 inicio exacto del sonido.
 

@@ -33,11 +33,9 @@ BUILTIN = [
      "intro": [S("intro_loop", "D", 8), S("intro_loop", "DB", 8, end="silence")],
      "layers": [S("hook", "V", 8, sec="intro", at=8, space="reverb_echo", space_amt=0.5)]},
     {"id": "rep32", "name": "DJ 32 + repetición que se frena al inicio",
-     "intro": [S("intro_loop", "D", 16), S("intro_loop", "DB", 8), S("intro_loop", "DBO", 8)],
-     "fx": [{"kind": "repeat", "name": "Repetición que se frena", "direction": "slow", "src": "song",
-             "anchor": "intro_loop", "bar_offset": 0, "stems": stems_of("DBO"), "hit": 0.5, "snap": True,
-             "bars": 2, "align": "end",
-             "sec": "intro", "at": 0, "gain_db": 0}]},
+     "intro": [{"kind": "repeat", "anchor": "intro_loop", "bar_offset": 0, "direction": "slow", "src": "song",
+                "stems": stems_of("D"), "hit": 0.5, "snap": True, "bars": 2},
+               S("intro_loop", "D", 16), S("intro_loop", "DB", 8), S("intro_loop", "DBO", 8)]},
     {"id": "dj16", "name": "DJ 16 · batería → +bajo",
      "intro": [S("intro_loop", "D", 8), S("intro_loop", "DB", 8)]},
     {"id": "drums16", "name": "Solo batería · 16", "intro": [S("intro_loop", "D", 16)]},
@@ -100,12 +98,28 @@ def song_blocks(track, mode="suggested"):
     return [{**base, "start": a, "bars": b - a, "label": "Canción"}]
 
 
+def _repeat_block(track, spec):
+    """Bloque «repetición»: el golpe sale de la canción (cerca del punto de anclaje) o de un sample."""
+    g = track.grid
+    anc = _anchors(track).get(spec.get("anchor", "intro_loop"), track.suggest["intro_loop"])
+    bar = max(g["first_bar"], min(g["n_bars"] - 1, anc["start"] + float(spec.get("bar_offset", 0))))
+    return {"kind": "repeat", "tid": track.tid, "start": 0, "bars": float(spec.get("bars", 2)), "repeat": 1,
+            "stems": dict(spec.get("stems") or stems_of("D")), "direction": spec.get("direction", "slow"),
+            "src": spec.get("src", "song"), "path": spec.get("path"), "bar": bar, "hit": spec.get("hit", 0.5),
+            "snap": spec.get("snap", True), "fade": spec.get("fade", "none"), "filter": spec.get("filter", "none"),
+            "end": "none", "gain_db": spec.get("gain_db", 0), "semis": 0, "tempo_to": None,
+            "space": spec.get("space") or "none", "space_amt": spec.get("space_amt") or 0.5, "curve": spec.get("curve"),
+            "overlap": spec.get("overlap", 0), "anchor": spec.get("anchor", "intro_loop")}
+
+
 def _block(track, spec):
+    if spec.get("kind") == "repeat":
+        return _repeat_block(track, spec)
     g = track.grid
     anc = _anchors(track)[spec["anchor"]]
-    L = int(spec.get("bars") or anc["bars"])
+    L = float(spec.get("bars") or anc["bars"])
     L = max(1, min(L, g["n_bars"] - g["first_bar"]))
-    start = anc["start"] + int(spec.get("offset", 0))
+    start = anc["start"] + float(spec.get("offset", 0))
     start = max(g["first_bar"], min(g["n_bars"] - L, start))
     rep = int(spec.get("repeat") or max(1, round(spec.get("target", L) / L)))
     stems = stems_of(spec["mask"]) if "mask" in spec else dict(spec["stems"])
@@ -163,8 +177,13 @@ def from_project(project, track, name):
     anc = _anchors(track)
 
     def spec(b, role):
+        if b.get("kind") == "repeat":
+            out = {k: b.get(k) for k in ("kind", "direction", "src", "path", "hit", "snap", "bars", "stems",
+                                         "fade", "filter", "gain_db", "overlap", "curve", "space", "space_amt")}
+            out.update(anchor="intro_loop", bar_offset=float(b.get("bar", 0)) - anc["intro_loop"]["start"])
+            return out
         a = b.get("anchor") if b.get("anchor") in anc else _DEFAULT_ANCHOR[role]
-        out = {"anchor": a, "offset": int(b["start"]) - anc[a]["start"], "bars": int(b["bars"]),
+        out = {"anchor": a, "offset": float(b["start"]) - anc[a]["start"], "bars": float(b["bars"]),
                "repeat": int(b["repeat"]), "stems": b["stems"]}
         for k in ("fade", "filter", "end", "gain_db", "tempo_to", "space", "space_amt", "overlap"):
             if b.get(k) not in (None, "none", 0):

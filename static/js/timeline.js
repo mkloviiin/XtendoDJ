@@ -266,9 +266,9 @@ export class Timeline {
       };
       if (tg.list === it.list && tg.index === it.index) {  // mismo lugar: se ajusta el solape
         if (it.prevEnd != null) {
-          const n = Math.max(0, Math.min(Math.floor(it.prevLen / 4), Math.round((it.prevEnd - this.tm.beatAt(it.t0 + this.drag.dt)) / 4)));
+          const n = Math.max(0, Math.min(it.prevLen / 4, Math.round(it.prevEnd - this.tm.beatAt(it.t0 + this.drag.dt)) / 4));
           const r = this.rectOf(it);
-          tag(n ? `Entra ${n} c. antes` : 'Sin solape', Math.max(2, r.x0 + 4), r.y - 14);
+          tag(n ? `Entra ${+n.toFixed(2)} c. antes` : 'Sin solape', Math.max(2, r.x0 + 4), r.y - 14);
         }
       } else {
         const [ly, lh] = tg.list === 'song' ? L.main : L.io, x = Math.round(this.tToX(tg.t));

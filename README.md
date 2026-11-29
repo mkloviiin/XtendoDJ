@@ -43,8 +43,10 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
   through the "con outro" templates or blocks added by hand.
 - A structure editor splits the song into sections so you can remove, repeat or reorder parts.
 - The output timeline has Intro / Outro, Song, Layers and FX lanes. Every block can be dragged, and a double-click lets you
-  resize it from its edges, as in a DAW. Dragging a main block changes its order, and layers and effects snap
-  to the beat.
+  resize it from its edges, as in a DAW. Dragging a main block changes its order, and every block, layer and
+  effect snaps to the beat, so lengths and positions like 0.5 or 1.25 bars work everywhere.
+- If a project is open and you pick another song in the search bar, the app asks whether to add it to the
+  current project or start a new one.
 - Each section has a "+" button with a short assistant for adding blocks, layers and effects, and a three-step
   guide explains the screen the first time.
 - Undo and redo.
@@ -56,12 +58,15 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
   ends, so the last word fades out naturally.
 - Sound effects from your own sample folder, placed on an exact bar.
 - Generated riser, downlifter, impact and sub drop, synced to the tempo.
-- Slow-down repeat. A short hit repeats fast and slows down until it lands exactly on the song's tempo,
-  and a speed-up version does the opposite. It works well as a transition entry and can play before bar 1.
-- Kick fill. The kick plays a pattern that fills up over one or two bars and lands hard on the chosen bar,
-  for example the chorus. There are eight patterns, from a dembow that fills up to quarter notes into
-  sixteenths, triplets or a smooth acceleration. The kick is taken from the song's drums or from your own samples, and the song's
-  drums can be muted while the fill plays.
+- Slow-down repeat, as an intro block. A short hit repeats fast and slows down until it lands exactly on the
+  next block, and a speed-up version does the opposite. Add it with "+ Bloque" in the Intro (or the Outro).
+  Shortening the block keeps the curve and cuts it, so a two-bar slow-down can stop after one bar. It also takes
+  reverb, echo and a filter like any other block.
+- Kick fill. The kick plays a pattern that fills up and lands hard on the chosen bar, for example the chorus.
+  There are 10 patterns, from dembow fills and quarter notes into sixteenths to triplets and a ritardando.
+  The fill lasts from a quarter bar up to four bars, and the ending stays the same at any length. The kick is
+  taken from the song's drums or from your own samples and gets extra attack. By default only the song's drums
+  are muted while the fill plays, and you can keep the snare and hi-hats underneath so it never sounds empty.
 
 ### Tempo and key
 - Change the BPM of the whole result while keeping the key (Rubber Band).
@@ -195,6 +200,7 @@ shows it again.
   come in a few bars before the intro ends, and both play together. The card also has "Entra N compases antes"
   (comes in N bars earlier) under "Efectos y tono".
 - Double-click a block to edit its length. Yellow handles appear on its edges.
+- Bar fields in the cards accept quarters of a bar, so 0.5 is half a bar and 0.25 is one beat.
 - Drag the right edge to lengthen or shorten it. On a loop that repeats, this adds or removes repetitions.
 - Drag the left edge to trim the start of a fragment. Layers keep the rest of the fragment in place.
 - Generated effects (riser, slow-down repeat and others) change their length from their free edge.
@@ -230,8 +236,9 @@ Under "Dónde va" (where it goes) you choose the moment (start of the song, wher
 intro, the chorus or the timeline cursor) and whether the effect ends right there, so it plays before, or starts
 there. The effect card also has an "Antes de la canción" (before the song) button.
 
-For the slow-down repeat you can pick the exact sound that repeats. Click on the waveform right on the note
-and press "Desde el cursor" (from the cursor) in the effect card. "Golpe" (hit) sets how long that sound
+The slow-down and speed-up repeats are intro blocks. Add them with "+ Bloque" in the Intro and pick
+"Repetición que se frena" or "Repetición que acelera" as the type. In the block card you can pick the exact
+sound that repeats. Click on the waveform right on the note and press "Desde el cursor" (from the cursor). "Golpe" (hit) sets how long that sound
 lasts, from one beat down to 1/8 of a beat to keep only the first note, and "Ajustar al golpe" (snap to hit)
 moves the position to the exact start of the sound.
 

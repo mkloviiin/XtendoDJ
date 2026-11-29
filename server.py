@@ -64,8 +64,8 @@ def settings():
 # ---------------------------------------------------------------- modelos
 class Block(BaseModel):
     tid: str
-    start: int
-    bars: int = Field(ge=1, le=512)
+    start: float                                 # compases (admite cuartos: 0.25 = 1 beat)
+    bars: float = Field(ge=0.25, le=512)
     repeat: int = Field(1, ge=1, le=64)
     stems: Dict[str, float]
     fade: str = "none"
@@ -77,6 +77,15 @@ class Block(BaseModel):
     space: str = "none"                         # reverb / eco
     space_amt: float = Field(0.5, ge=0, le=1)
     overlap: float = Field(0, ge=0, le=512)     # compases que entra antes de que termine el bloque anterior
+    # bloque de tipo «repetición» (un golpe que se repite y se frena/acelera hasta el bloque siguiente)
+    kind: str = "audio"                         # audio | repeat
+    direction: str = "slow"
+    src: str = "song"
+    bar: float = 0
+    hit: float = Field(1.0, gt=0, le=4)
+    snap: bool = True
+    path: Optional[str] = None
+    curve: Optional[float] = Field(None, ge=0.25, le=16)   # repetición: largo de la curva (si es mayor que el bloque, se corta)
     anchor: Optional[str] = None
     label: Optional[str] = None
 
@@ -103,8 +112,11 @@ class Fx(BaseModel):
     stems: Optional[Dict[str, float]] = None
     hit: float = Field(1.0, gt=0, le=4)    # largo del golpe que se repite, en beats
     snap: bool = True                      # ajustar al inicio exacto del golpe
-    duck: bool = True                      # remate de bombo: cortar la batería de la canción mientras suena
+    duck: bool = True                      # (antiguo) remate de bombo: cortar la batería
+    duck_mode: Optional[str] = None        # remate de bombo: none | drums | drums_bass | all (qué se silencia)
     pattern: Optional[str] = None          # remate de bombo: patrón (ver dsp.KICK_PATTERNS)
+    length: Optional[float] = Field(None, ge=0.25, le=4)   # remate de bombo: largo en compases
+    accomp: Optional[str] = None           # remate de bombo: none | kit (caja y hi-hats de la canción)
 
 
 class FxPreviewReq(BaseModel):
@@ -185,6 +197,9 @@ def check_project(p: Project):
     if not any(d[r] for r in ROLES):
         raise HTTPException(400, "El arreglo está vacío.")
     for b in blocks:
+        if b.get("kind") == "repeat":
+            check_fx({**b, "kind": "repeat"})
+            continue
         g = get_track(b["tid"]).grid
         if b["start"] < g["first_bar"] or b["start"] + b["bars"] > g["n_bars"]:
             raise HTTPException(400, f"Un bloque está fuera de la canción (compás {b['start'] + 1}).")
@@ -510,7 +525,9 @@ def fx_preview(req: FxPreviewReq):
 def snippet(req: SnippetReq):
     b = req.block.model_dump()
     g = get_track(b["tid"]).grid
-    if b["start"] < g["first_bar"] or b["start"] + b["bars"] > g["n_bars"]:
+    if b["kind"] == "repeat":
+        check_fx({**b, "kind": "repeat"})
+    elif b["start"] < g["first_bar"] or b["start"] + b["bars"] > g["n_bars"]:
         raise HTTPException(400, "Bloque fuera de la canción")
     b.update(repeat=1, fade="none", end="none", tempo_to=None)
     y, _ = render({"bpm": req.bpm, "intro": [b]}, "fast", loop=True)

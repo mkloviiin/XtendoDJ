@@ -158,6 +158,22 @@ dialog .fxlist { display: flex; grid-template-columns: none; }
 .winfo { font-size: 12px; color: var(--muted); padding: 8px 0 2px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .winfo .check { color: var(--text); }
 
+/* lista de efectos del pack en tres columnas */
+dialog#fx-dlg { width: min(1180px, 96vw); }
+#fx-dlg .fxlist { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; max-height: 50vh; }
+#fx-dlg .fxlist .fxopt { padding: 4px 6px; gap: 4px; }
+#fx-dlg .fxlist .fxopt .t b { font-size: 12px; }
+#fx-dlg .fxlist .fxopt .btn.small { padding: 2px 8px; }
+@media (max-width: 900px) { #fx-dlg .fxlist { grid-template-columns: 1fr; } }
+
+/* elegir una opción */
+dialog.choice { width: min(540px, 94vw); }
+dialog.choice h2 { margin-bottom: 6px; }
+dialog.choice p { margin: 0; font-size: 13px; }
+.choice-opts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.choice-btn { text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; white-space: normal; }
+.choice-btn small { color: var(--muted); font-size: 12px; }
+
 /* guía de la primera vez */
 dialog.tour { position: fixed; inset: auto 20px 20px auto; margin: 0; width: 380px; max-width: 92vw; z-index: 70; box-shadow: 0 16px 50px #000c; border-color: var(--accent); }
 dialog.tour h3 { margin: 4px 0 6px; font-size: 15px; text-transform: none; letter-spacing: 0; }
@@ -182,6 +198,8 @@ dialog.tour p { margin: 0 0 6px; color: var(--muted); font-size: 13px; line-heig
 .block .hint { font-size: 11px; color: #c4b5fd; }
 .chip { font-size: 11px; padding: 0 7px; border-radius: 999px; background: #ffffff12; color: var(--text); }
 .chip.ov { background: #818cf833; color: #c7d2fe; }
+.chip.rep { background: #2dd4bf22; color: var(--intro); font-weight: 600; }
+.wtype { margin: 4px 0 2px; }
 .chip.track { background: #fbbf2422; color: var(--layer); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fxname { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .stem { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 1px 9px; font-size: 11px; cursor: pointer; color: var(--muted); }

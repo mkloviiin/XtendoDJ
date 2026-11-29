@@ -17,6 +17,8 @@ const camelot = (pc, mode) => { const p = mode === 'min' ? (pc + 3) % 12 : pc; r
 const keyName = (pc, mode) => NOTES[pc] + (mode === 'min' ? 'm' : '');
 const camDist = (a, b) => { const na = parseInt(a), nb = parseInt(b); return Math.min((na - nb + 12) % 12, (nb - na + 12) % 12) + (a.slice(-1) === b.slice(-1) ? 0 : 1); };
 
+const q4 = v => Math.round((+v || 0) * 4) / 4;     // compases en cuartos (0.25 = 1 beat)
+const fmtB = v => +(+v).toFixed(2);                 // 2 → "2", 0.5 → "0.5"
 const T = tid => S.tracks[tid];
 const mainInfo = () => T(S.mainTid).info;
 const shortTitle = tid => { const i = T(tid)?.info; return i ? i.title.slice(0, 22) : '?'; };
@@ -67,12 +69,13 @@ function moveMain(it, target, t0) {
     // Mismo lugar: moverlo en el tiempo cambia cuánto se solapa con el bloque anterior
     if (it.prevEnd == null) return;
     const L = layout(), b = blk(it.list, it.index);
-    const ov = clamp(Math.round((it.prevEnd - L.tm.beatAt(t0 - L.pre)) / 4), 0, Math.floor(it.prevLen / 4));
+    // ajusta a beats (cuartos de compás)
+    const ov = clamp(Math.round(it.prevEnd - L.tm.beatAt(t0 - L.pre)) / 4, 0, it.prevLen / 4);
     if (ov === (b.overlap || 0)) return;
     b.overlap = ov;
     S.selected = { list: it.list, index: it.index };
     changed();
-    toast(ov ? `${b.label || ROLE_NAME[it.list]} entra ${ov} compases antes y suena junto con lo anterior` : 'Sin solape: empieza cuando termina lo anterior');
+    toast(ov ? `${b.label || ROLE_NAME[it.list]} entra ${fmtB(ov)} compases antes y suena junto con lo anterior` : 'Sin solape: empieza cuando termina lo anterior');
     return;
   }
   const b = S.proj[it.list].splice(it.index, 1)[0];
@@ -90,18 +93,21 @@ function resizeItem(it, edge, t) {
   const L = layout(), b = blk(it.list, it.index);
   const beat = L.tm.beatAt(t - L.pre);
   const s = L.tm.beatAt(it.t0 - L.pre), e = L.tm.beatAt(it.t1 - L.pre);
-  if (it.kind === 'fx') {  // efectos generados: cambia la duración (cuartos de compás)
+  // todo se ajusta a beats (cuartos de compás), así nunca se descuadra de la grilla
+  if (it.kind === 'fx') {  // efectos generados: cambia la duración
     b.bars = Math.max(0.25, Math.round((edge === 'left' ? e - beat : beat - s)) / 4);
+    if (b.kind === 'kickfill') { b.length = clamp(b.bars, 0.25, 4); b.bars = b.length; }
   } else if (edge === 'right') {
-    const nb = Math.max(1, Math.round((beat - s) / 4));
-    if (b.repeat === 1) b.bars = nb;
+    const nb = Math.max(0.25, Math.round(beat - s) / 4);
+    if (b.kind === 'repeat') { b.curve = Math.max(+b.curve || b.bars, nb); b.bars = nb; }  // acortar = cortar la curva
+    else if (b.repeat === 1) b.bars = nb;
     else b.repeat = clamp(Math.round(nb / b.bars), 1, 64);
   } else {
-    let d = Math.round((beat - s) / 4);  // compases recortados desde el inicio (negativo = alargar)
+    let d = Math.round(beat - s) / 4;  // compases recortados desde el inicio (negativo = alargar)
     let shift = 0;
     if (b.repeat === 1) {
       const g = T(b.tid).info.grid;
-      d = clamp(d, g.first_bar - b.start, b.bars - 1);
+      d = clamp(d, g.first_bar - b.start, b.bars - 0.25);
       b.start += d; b.bars -= d; shift = d;
     } else {
       const k = clamp(Math.round(d / b.bars), b.repeat - 64, b.repeat - 1);
@@ -154,20 +160,27 @@ function clampAll() {
     p[list] = p[list].filter(b => T(b.tid));
     for (const b of p[list]) {
       const g = T(b.tid).info.grid;
-      b.bars = clamp(Math.round(b.bars) || 1, 1, g.n_bars - g.first_bar);
-      b.start = clamp(Math.round(b.start) || 0, g.first_bar, g.n_bars - b.bars);
+      if (b.kind === 'repeat') {  // bloque «repetición»: solo tiene largo, golpe y posición en la secuencia
+        b.curve = +b.curve ? clamp(q4(b.curve), clamp(q4(b.bars) || 2, 0.25, 16), 16) : null;
+        Object.assign(b, { start: 0, repeat: 1, bars: clamp(q4(b.bars) || 2, 0.25, 16), gain_db: clamp(+b.gain_db || 0, -30, 12),
+          overlap: Math.max(0, q4(b.overlap)), bar: clamp(Math.round((+b.bar || 0) * 1000) / 1000, g.first_bar, g.n_bars - 1) });
+        continue;
+      }
+      b.bars = clamp(q4(b.bars) || 1, 0.25, g.n_bars - g.first_bar);
+      b.start = clamp(q4(b.start), g.first_bar, g.n_bars - b.bars);
       b.repeat = clamp(Math.round(b.repeat) || 1, 1, 64);
       b.gain_db = clamp(+b.gain_db || 0, -30, 12);
       b.semis = clamp(Math.round(+b.semis || 0), -12, 12);
       if (b.tempo_to != null) b.tempo_to = clamp(+b.tempo_to, 50, 200);
       if (list === 'layers') b.at = Math.max(0, Math.round((+b.at || 0) * 4) / 4);
-      else b.overlap = Math.max(0, Math.round(+b.overlap || 0));
+      else b.overlap = Math.max(0, q4(b.overlap));
     }
   }
   for (const f of p.fx) {
     f.at = Math.round((+f.at || 0) * 4) / 4; f.gain_db = clamp(+f.gain_db || 0, -30, 12); f.bars = clamp(+f.bars || 1, 0.25, 32);
     if (f.kind === 'kickfill') {
       if (!S.config.kick_patterns[f.pattern]) f.pattern = S.config.default_kick;
+      if (+f.length) f.length = clamp(q4(f.length), 0.25, 4);
       f.bars = fill(f);
       if (f.src !== 'sample' && !T(f.tid)) f.tid = S.mainTid;
     }
@@ -205,7 +218,7 @@ function select(list, index, { reveal = false, scroll = reveal } = {}) {
   const card = $(`.block[data-key="${list}:${index}"]`);
   if (card) { card.classList.add('selected'); if (scroll) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   const b = blk(list, index);
-  if (reveal && list !== 'fx' && b && b.tid && T(b.tid) && Number.isFinite(b.start)) { showSource(b.tid); srcView.sel = { a: b.start, b: b.start + b.bars }; srcView.showBars(b.start, b.start + b.bars); updateSelInfo(); srcView.draw(); }
+  if (reveal && list !== 'fx' && b && b.kind !== 'repeat' && b.tid && T(b.tid) && Number.isFinite(b.start)) { showSource(b.tid); srcView.sel = { a: b.start, b: b.start + b.bars }; srcView.showBars(b.start, b.start + b.bars); updateSelInfo(); srcView.draw(); }
 }
 
 function layout() {
@@ -214,9 +227,9 @@ function layout() {
     const other = b.tid !== S.mainTid ? ` · ${shortTitle(b.tid)}` : '';
     items.push({
       kind: 'main', list: r, index: i, key: `${r}:${i}`, t0: tm.time(start), t1: tm.time(start + len), color: ROLE_COLOR[r], reps: b.repeat,
-      draggable: true, resizable: { left: true, right: true }, prevEnd, prevLen,
-      label: (b.label || ROLE_NAME[r]) + (b.repeat > 1 ? ` ×${b.repeat}` : '') + (b.end && b.end !== 'none' ? ' ⚡' : ''),
-      sub: stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : '')
+      draggable: true, resizable: { left: b.kind !== 'repeat', right: true }, prevEnd, prevLen,
+      label: b.kind === 'repeat' ? `⟳ ${REPEAT_NAME[b.direction] || 'Repetición'}` : (b.label || ROLE_NAME[r]) + (b.repeat > 1 ? ` ×${b.repeat}` : '') + (b.end && b.end !== 'none' ? ' ⚡' : ''),
+      sub: b.kind === 'repeat' ? repeatSub(b) + (b.overlap ? ` · entra ${b.overlap} c. antes` : '') : stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : '')
         + (b.space && b.space !== 'none' ? ` · ${SPACE_SHORT[b.space]}` : '') + (b.overlap ? ` · entra ${b.overlap} c. antes` : ''),
     });
   }
@@ -233,7 +246,7 @@ function layout() {
     else t1 = tm.time(beat + f.bars * 4);
     const gen = f.kind !== 'sample', endA = fxAlign(f) === 'end';
     items.push({ kind: 'fx', list: 'fx', index: i, key: `fx:${i}`, t0, t1, color: ROLE_COLOR.fx, reps: 1, label: fxLabel(f),
-      draggable: true, resizable: f.kind === 'kickfill' ? {} : { left: gen && endA, right: gen && !endA } });
+      draggable: true, resizable: f.kind === 'kickfill' ? { left: true } : { left: gen && endA, right: gen && !endA } });
   });
   // Espacio previo: efectos que suenan antes del compás 1 (igual que el servidor, máx. 16 beats)
   const pre = Math.min(16 * 60 / p.bpm, Math.max(0, -Math.min(0, ...items.map(i => i.t0))));
@@ -245,15 +258,31 @@ function layout() {
 const fxAlign = f => (f.kind === 'kickfill' ? 'end' : f.align || (f.kind === 'sample' ? 'start' : f.kind === 'repeat' ? 'end' : S.config.generated_fx[f.kind]?.align || 'start'));
 const REPEAT_NAME = { slow: 'Repetición que se frena', fast: 'Repetición que acelera' };
 const kpat = f => S.config.kick_patterns[f.pattern] || S.config.kick_patterns[S.config.default_kick];
-const fill = f => kpat(f).len / 4;  // largo del remate de bombo, en compases (lo define el patrón)
+const fill = f => (+f.length ? clamp(q4(f.length), 0.25, 4) : kpat(f).len / 4);  // largo del remate, en compases
 const packName = p => S.fxAll.find(x => x.path === p)?.name || 'pack';
-const fxLabel = f => f.kind === 'kickfill' ? `Remate de bombo ${f.pattern || S.config.default_kick} · ${fill(f)} c.${f.src === 'sample' ? ' · ' + packName(f.path) : ''}${f.duck !== false ? ' · sin batería' : ''}`
+const DUCK_OPTS = [['drums', 'Se corta la batería'], ['drums_bass', 'Se corta batería y bajo'], ['all', 'Solo suena el remate'], ['none', 'Sigue todo']];
+const DUCK_SHORT = { all: ' · solo remate', drums_bass: ' · sin batería ni bajo', drums: ' · sin batería', none: '' };
+const duckMode = f => (DUCK_SHORT[f.duck_mode] !== undefined ? f.duck_mode : f.duck === false ? 'none' : 'drums');
+const fxLabel = f => f.kind === 'kickfill' ? `Remate de bombo ${f.pattern || S.config.default_kick} · ${fill(f)} c.${f.src === 'sample' ? ' · ' + packName(f.path) : ''}${DUCK_SHORT[duckMode(f)]}${f.accomp === 'kit' && duckMode(f) !== 'none' ? ' · con caja y hats' : ''}`
   : f.kind !== 'repeat' ? (f.name || f.kind)
   : `${REPEAT_NAME[f.direction] || 'Repetición'} · ${f.src === 'sample' ? packName(f.path) : `${shortTitle(f.tid)} c.${+(f.bar + 1).toFixed(2)}`}`;
+// Bloque «repetición» (va en la intro o la outro): por defecto repite el primer golpe de lo que viene
+// después (intro) o de lo que viene antes (outro).
+function newRepeatBlock(dir, sec = 'intro', extra = {}) {
+  const audio = l => S.proj[l].filter(b => b.kind !== 'repeat');
+  const ref = sec === 'outro' ? [...audio('song'), ...audio('outro')].at(-1) : [...audio('intro'), ...audio('song')][0];
+  return { kind: 'repeat', tid: ref ? ref.tid : S.mainTid, start: 0, bars: 2, repeat: 1,
+    stems: ref ? { ...ref.stems } : stemsOf(['drums']), direction: dir, src: 'song',
+    bar: ref ? ref.start : mainInfo().suggest.intro_loop.start, hit: 0.5, snap: true,
+    fade: 'none', filter: 'none', end: 'none', gain_db: 0, semis: 0, tempo_to: null, space: 'none', space_amt: 0.5, overlap: 0,
+    label: REPEAT_NAME[dir], ...extra };
+}
+const repeatSub = b => (b.src === 'sample' ? `golpe de ${packName(b.path)}` : `golpe de ${shortTitle(b.tid)} c.${+(b.bar + 1).toFixed(2)}`);
+
 function defaultKickfill(extra = {}) {
   const pattern = S.config.default_kick;
   return { kind: 'kickfill', name: 'Remate de bombo', pattern, bars: S.config.kick_patterns[pattern].len / 4, src: 'song', tid: S.mainTid,
-    bar: mainInfo().suggest.intro_loop.start, duck: true, align: 'end', gain_db: 0, ...extra };
+    bar: mainInfo().suggest.intro_loop.start, duck_mode: 'drums', align: 'end', gain_db: 0, ...extra };
 }
 function fxBeforeStart(f) {  // ¿el efecto suena (al menos en parte) antes del compás 1?
   const beat = sectionStarts(S.proj)[f.sec || 'intro'] + (+f.at || 0) * 4;
@@ -279,9 +308,9 @@ function renderAll() {
   const L = layout();
   for (const r of ROLES) {
     const bars = p[r].reduce((a, b) => a + b.bars * b.repeat, 0);
-    $(`.section[data-sec=${r}] .sec-sum`).textContent = bars ? `${bars} c. · ${fmtTime(L.tm.time((sectionStarts(p)[r] + bars * 4)) - L.tm.time(sectionStarts(p)[r]))}` : '';
+    $(`.section[data-sec=${r}] .sec-sum`).textContent = bars ? `${fmtB(bars)} c. · ${fmtTime(L.tm.time((sectionStarts(p)[r] + bars * 4)) - L.tm.time(sectionStarts(p)[r]))}` : '';
   }
-  const totBars = L.tm.mainBeats / 4;
+  const totBars = fmtB(L.tm.mainBeats / 4);
   $('#total-info').innerHTML = `Total <b>${totBars} compases · ${fmtTime(L.tm.mainEnd)}</b> (original ${fmtTime(mainInfo().duration)})`;
   $('#prev-stale').classList.toggle('hidden', !S.prev || !S.stale);
   $('#proj-bpm').value = (+p.bpm).toFixed(2);
@@ -297,7 +326,7 @@ function renderAll() {
 
 function updateMarks() {
   const p = S.proj, tid = S.srcTid, m = [];
-  for (const r of ROLES) for (const b of p[r]) if (b.tid === tid) m.push({ a: b.start, b: b.start + b.bars, color: ROLE_COLOR[r] });
+  for (const r of ROLES) for (const b of p[r]) if (b.tid === tid && b.kind !== 'repeat') m.push({ a: b.start, b: b.start + b.bars, color: ROLE_COLOR[r] });
   for (const b of p.layers) if (b.tid === tid) m.push({ a: b.start, b: b.start + b.bars, color: ROLE_COLOR.layer });
   srcView.marks = m; srcView.draw();
 }
@@ -320,6 +349,7 @@ const nearestAmt = v => AMOUNTS.reduce((a, [x]) => (Math.abs(x - (v ?? 0.5)) < M
 const SPACE_SHORT = { reverb: 'reverb', echo: 'eco', reverb_echo: 'reverb + eco' };
 
 function blockCard(list, i, b) {
+  if (b.kind === 'repeat') return repeatBlockCard(list, i, b);
   const isLayer = list === 'layers', other = b.tid !== S.mainTid;
   const el = document.createElement('div');
   el.className = 'block'; el.dataset.key = `${list}:${i}`;
@@ -335,10 +365,10 @@ function blockCard(list, i, b) {
       ${b.label && b.label !== ROLE_NAME[list] ? `<span class="chip">${esc(b.label)}</span>` : ''}
       ${other || isLayer ? `<span class="chip track" title="${esc(T(b.tid).info.title)}">${esc(shortTitle(b.tid))}</span>` : ''}
       ${b.overlap ? `<span class="chip ov" title="Entra antes de que termine el bloque anterior y suenan juntos">solapa ${b.overlap} c.</span>` : ''}
-      <span>Compás <input class="b-start" type="number" value="${b.start + 1}" title="Compás de inicio en la canción"></span>
-      <span>largo <input class="b-bars" type="number" min="1" value="${b.bars}" title="Compases del loop"></span>
+      <span>Compás <input class="b-start" type="number" step="0.25" value="${fmtB(b.start + 1)}" title="Compás de inicio en la canción"></span>
+      <span>largo <input class="b-bars" type="number" min="0.25" step="0.25" value="${fmtB(b.bars)}" title="Compases del loop (admite decimales: 0.5 = medio compás)"></span>
       <span>× <input class="b-rep" type="number" min="1" max="64" value="${b.repeat}" title="Repeticiones"></span>
-      <span class="total">= ${b.bars * b.repeat} c.</span>
+      <span class="total">= ${fmtB(b.bars * b.repeat)} c.</span>
       <span class="acts">
         ${isLayer ? '' : '<button class="icon up" title="Subir">↑</button><button class="icon down" title="Bajar">↓</button>'}
         <button class="icon dup" title="Duplicar">⧉</button><button class="icon del" title="Eliminar (Supr)">✕</button>
@@ -362,7 +392,7 @@ function blockCard(list, i, b) {
       <div class="row">
         <span title="Reverb y eco: dan ambiente a la voz y su final sigue sonando cuando termina el bloque">Espacio <select class="b-space">${opt(SPACES, b.space || 'none')}</select></span>
         ${hasSpace ? `<select class="b-amt">${opt(AMOUNTS, nearestAmt(b.space_amt))}</select>` : ''}
-        ${canOverlap ? `<span title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="1" value="${b.overlap || 0}"> compases antes</span>` : ''}
+        ${canOverlap ? `<span title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="0.25" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
       </div>
       <div class="row">
         <span>Tono <select class="b-semis">${opt(semisOptions(b), b.semis || 0)}</select></span>
@@ -375,7 +405,11 @@ function blockCard(list, i, b) {
   const list_ = S.proj[list];
   const on = (sel, ev, f) => { const e = $(sel, el); if (e) e.addEventListener(ev, f); };
   const num = (sel, f) => on(sel, 'change', e => { f(+e.target.value); changed(); });
-  num('.b-start', v => b.start = v - 1);
+  num('.b-start', v => {  // si al mover el inicio el bloque se pasa del final del tema, se recorta (el final no se mueve)
+    const ns = q4(v - 1), g = T(b.tid).info.grid;
+    if (ns + b.bars > g.n_bars) b.bars = Math.max(0.25, g.n_bars - ns);
+    b.start = ns;
+  });
   num('.b-bars', v => b.bars = v);
   num('.b-rep', v => b.repeat = v);
   num('.b-gain', v => b.gain_db = v);
@@ -413,6 +447,90 @@ function blockCard(list, i, b) {
   return el;
 }
 
+function repeatBlockCard(list, i, b) {
+  const el = document.createElement('div');
+  el.className = 'block'; el.dataset.key = `${list}:${i}`;
+  el.style.setProperty('--sec', ROLE_COLOR[list]);
+  const owner = `snip:${list}:${i}`, playing = player.isPlaying(owner);
+  const first = placeBlocks(S.proj)[0], canOverlap = !(first && first.role === list && first.index === i);
+  el.innerHTML = `
+    <div class="row">
+      <button class="icon play ${playing ? 'on' : ''}" title="Escuchar">${playing ? '■' : '▶'}</button>
+      <span class="chip rep">⟳ ${esc(REPEAT_NAME[b.direction] || 'Repetición')}</span>
+      <span title="Cuánto ocupa en la intro. Si lo acortas, la curva se corta ahí (no se acelera).">largo <input class="b-bars" type="number" min="0.25" max="16" step="0.25" value="${fmtB(b.bars)}"> c.</span>
+      <span title="Cuánto dura el frenado (o la aceleración) completo">curva <input class="r-curve" type="number" min="0.25" max="16" step="0.25" value="${fmtB(Math.max(+b.curve || 0, b.bars))}"> c.</span>
+      ${b.overlap ? `<span class="chip ov">solapa ${b.overlap} c.</span>` : ''}
+      <span class="acts">
+        <button class="icon up" title="Subir">↑</button><button class="icon down" title="Bajar">↓</button>
+        <button class="icon dup" title="Duplicar">⧉</button><button class="icon del" title="Eliminar (Supr)">✕</button>
+      </span>
+    </div>
+    <div class="row">
+      <select class="r-dir">${opt([['slow', 'Se frena (rápido → tempo)'], ['fast', 'Acelera (tempo → rápido)']], b.direction)}</select>
+      <select class="r-src">${opt([['song', 'Sonido de una canción'], ['sample', 'Sonido del pack']], b.src)}</select>
+    </div>
+    <div class="row">${b.src === 'sample'
+      ? `<select class="r-path" title="Sonido que se repite">${opt(S.fxAll.map(x => [x.path, x.name]), b.path)}</select>`
+      : `<select class="r-tid">${opt(Object.keys(S.tracks).map(t => [t, shortTitle(t)]), b.tid)}</select>
+         <span>compás <input class="f-bar r-bar" type="number" step="0.01" value="${+(b.bar + 1).toFixed(3)}" title="Dónde empieza el golpe que se repite"></span>
+         <button class="btn ghost small usecur" title="Haz clic en la onda justo sobre la nota y presiona aquí">Desde el cursor</button>`}
+    </div>
+    <div class="row">
+      <span>Golpe <select class="r-hit" title="Cuánto dura el sonido que se repite: más corto = solo la primera nota">${opt([[1, '1 beat'], [0.5, '1/2 beat'], [0.25, '1/4 beat'], [0.125, '1/8 beat']], b.hit ?? 0.5)}</select></span>
+      ${b.src === 'sample' ? '' : `<label class="check"><input type="checkbox" class="r-snap" ${b.snap !== false ? 'checked' : ''}> Ajustar al golpe</label>
+      ${STEMS.map(([k, l, c]) => `<button class="stem ${b.stems[k] ? 'on' : ''}" data-k="${k}" style="--c:${c}">${l}</button>`).join('')}`}
+    </div>
+    ${+b.curve > b.bars ? `<div class="row"><span class="hint">Suena el comienzo de una curva de ${fmtB(b.curve)} c. y se corta a los ${fmtB(b.bars)} c.</span></div>` : ''}
+    <details ${b.gain_db || b.overlap || (b.fade && b.fade !== 'none') || (b.filter && b.filter !== 'none') || (b.space && b.space !== 'none') ? 'open' : ''}><summary>Efectos y más opciones</summary>
+      <div class="row">
+        <span title="Reverb y eco: la cola sigue sonando cuando entra el bloque siguiente">Espacio <select class="b-space">${opt(SPACES, b.space || 'none')}</select></span>
+        ${b.space && b.space !== 'none' ? `<select class="b-amt">${opt(AMOUNTS, nearestAmt(b.space_amt))}</select>` : ''}
+        <select class="b-filter" title="Barrido de filtro a lo largo del bloque">${opt(FILTERS, b.filter || 'none')}</select>
+      </div>
+      <div class="row">
+        <select class="b-fade">${opt(FADES, b.fade || 'none')}</select>
+        <span>Volumen <input class="b-gain" type="number" step="1" value="${b.gain_db || 0}"> dB</span>
+        ${canOverlap ? `<span>Entra <input class="b-ov" type="number" min="0" step="0.25" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
+      </div>
+    </details>`;
+  const lst = S.proj[list];
+  const on = (sel, ev, fn) => { const e = $(sel, el); if (e) e.addEventListener(ev, fn); };
+  const num = (sel, fn) => on(sel, 'change', e => { fn(+e.target.value); changed(); });
+  num('.b-gain', v => b.gain_db = v); num('.b-ov', v => b.overlap = v); num('.r-bar', v => b.bar = v - 1);
+  on('.b-bars', 'change', e => {  // acortar el largo corta la curva (sin acelerarla); alargarlo más allá la estira
+    const nb = Math.max(0.25, q4(e.target.value));
+    b.curve = Math.max(+b.curve || b.bars, nb); b.bars = nb; changed();
+  });
+  on('.r-curve', 'change', e => {
+    const c = Math.max(0.25, q4(e.target.value));
+    if (c < b.bars) b.bars = c;
+    b.curve = c; changed();
+  });
+  on('.b-space', 'change', e => { b.space = e.target.value; changed(); });
+  on('.b-amt', 'change', e => { b.space_amt = +e.target.value; changed(); });
+  on('.b-filter', 'change', e => { b.filter = e.target.value; changed(); });
+  on('.r-dir', 'change', e => { b.direction = e.target.value; b.label = REPEAT_NAME[b.direction]; changed(); });
+  on('.r-src', 'change', e => { b.src = e.target.value; if (b.src === 'sample' && !b.path) b.path = S.fxAll[0]?.path; changed(); });
+  on('.r-path', 'change', e => { b.path = e.target.value; changed(); });
+  on('.r-tid', 'change', e => { b.tid = e.target.value; b.bar = T(b.tid).info.suggest.intro_loop.start; changed(); });
+  on('.r-hit', 'change', e => { b.hit = +e.target.value; changed(); });
+  on('.r-snap', 'change', e => { b.snap = e.target.checked; changed(); });
+  on('.b-fade', 'change', e => { b.fade = e.target.value; changed(); });
+  on('.usecur', 'click', () => {
+    const g = T(S.srcTid).info.grid, t = player.isPlaying('src') ? player.time() : S.cursor;
+    Object.assign(b, { tid: S.srcTid, bar: (t - g.g0) / g.bar }); changed();
+    toast(`Golpe desde ${fmtTime(t)}${b.snap !== false ? ' (se ajusta al inicio exacto del sonido)' : ''}`);
+  });
+  $$('.stem', el).forEach(btn => btn.onclick = () => { b.stems[btn.dataset.k] = b.stems[btn.dataset.k] ? 0 : 1; changed(); });
+  on('.up', 'click', () => { if (i > 0) { [lst[i - 1], lst[i]] = [lst[i], lst[i - 1]]; S.selected = null; changed(); } });
+  on('.down', 'click', () => { if (i < lst.length - 1) { [lst[i + 1], lst[i]] = [lst[i], lst[i + 1]]; S.selected = null; changed(); } });
+  on('.dup', 'click', () => { lst.splice(i + 1, 0, structuredClone(b)); changed(); });
+  on('.del', 'click', () => { lst.splice(i, 1); S.selected = null; changed(); });
+  on('.play', 'click', () => { if (player.isPlaying(owner)) player.stop(); else playBlock(b, owner); });
+  el.addEventListener('click', e => { if (!e.target.closest('button,input,select,summary')) select(list, i); });
+  return el;
+}
+
 function fxCard(i, f) {
   const el = document.createElement('div');
   el.className = 'block fx'; el.dataset.key = `fx:${i}`;
@@ -430,7 +548,8 @@ function fxCard(i, f) {
       <span>compás <input class="f-at" type="number" step="0.25" value="${+(f.at + 1).toFixed(2)}"></span>
       ${kick ? '<span class="muted small" title="El patrón suena antes y el golpe final cae en este compás">remata ahí</span>'
         : `<select class="f-align" title="Qué parte del sonido cae en esa posición">${opt([['start', 'Empieza ahí'], ['end', 'Termina ahí']], fxAlign(f))}</select>`}
-      ${kick ? `<span>Patrón <select class="f-kpat">${opt(Object.entries(S.config.kick_patterns).map(([id, p]) => [id, `${id} · ${p.name}`]), f.pattern || S.config.default_kick)}</select></span>`
+      ${kick ? `<span>Patrón <select class="f-kpat">${opt(Object.entries(S.config.kick_patterns).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, `${id} · ${p.name}${id === S.config.default_kick ? ' (por defecto)' : ''}`]), f.pattern || S.config.default_kick)}</select></span>
+        <span title="Cuántos compases antes del golpe final empieza el remate. Más corto: suena solo el final del patrón; más largo: se agrega el ritmo base adelante.">largo <input class="f-klen" type="number" min="0.25" max="4" step="0.25" value="${fmtB(fill(f))}"> c.</span>`
         : gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>` : ''}
       <span>Vol <input class="f-gain" type="number" step="1" value="${f.gain_db || 0}"> dB</span>
     </div>
@@ -457,7 +576,8 @@ function fxCard(i, f) {
     ${kick ? `<div class="row">
       <span>Bombo <select class="f-ksrc">${opt([['song', 'De la canción'], ['sample', 'De mi pack']], f.src || 'song')}</select></span>
       ${f.src === 'sample' ? `<select class="f-kpath">${opt(kicks.map(x => [x.path, x.name]), f.path)}</select>` : ''}
-      <label class="check" title="Mientras suena el remate se silencia la batería de la canción; la voz y la melodía siguen"><input type="checkbox" class="f-duck" ${f.duck !== false ? 'checked' : ''}> Cortar la batería de la canción mientras suena</label>
+      <span title="Qué se silencia de la canción (y de las capas) mientras suena el remate">Mientras suena <select class="f-dmode">${opt(DUCK_OPTS, duckMode(f))}</select></span>
+      ${duckMode(f) === 'none' ? '' : `<span title="Para que no suene vacío: la caja y los hi-hats de la canción siguen sonando con el remate">Acompañamiento <select class="f-accomp">${opt([['none', 'Solo el bombo'], ['kit', 'Con caja y hi-hats de la canción']], f.accomp || 'none')}</select></span>`}
     </div>` : ''}`;
   if (kick) {
     $('.f-kpat', el).onchange = e => { f.pattern = e.target.value; f.bars = fill(f); changed(); previewFxItem(f); };
@@ -467,7 +587,9 @@ function fxCard(i, f) {
       changed();
     };
     const kp = $('.f-kpath', el); if (kp) kp.onchange = e => { f.path = e.target.value; changed(); };
-    $('.f-duck', el).onchange = e => { f.duck = e.target.checked; changed(); };
+    $('.f-dmode', el).onchange = e => { f.duck_mode = e.target.value; changed(); };
+    const ac = $('.f-accomp', el); if (ac) ac.onchange = e => { f.accomp = e.target.value; changed(); };
+    $('.f-klen', el).onchange = e => { f.length = clamp(q4(e.target.value) || 2, 0.25, 4); f.bars = f.length; changed(); };
   }
   const num = (sel, fn) => { const e = $(sel, el); if (e) e.addEventListener('change', ev => { fn(+ev.target.value); changed(); }); };
   if (rep) {
@@ -557,7 +679,7 @@ async function playBlock(b, owner) {
     const block = { ...b }; delete block.sec; delete block.at;
     const r = await api.post('/api/snippet', { block, bpm: S.proj.bpm });
     const buf = await player.decode(await r.arrayBuffer());
-    player.play(buf, owner, 0, [0, buf.duration]);
+    player.play(buf, owner, 0, b.kind === 'repeat' ? null : [0, buf.duration]);  // la repetición suena una vez
   } catch (e) { toast(e.message, true); }
 }
 async function previewFx(kind, path, bars = 2) {
@@ -739,13 +861,13 @@ function fxOptRow(title, desc, onPlay, onAdd, extra = null) {
 const GEN_DESC = { riser: 'Ruido que sube y termina en el punto elegido.', downlifter: 'Ruido que baja después del punto elegido.',
   impact: 'Golpe grave con ruido, para marcar una entrada.', subdrop: 'Grave que cae, para un drop.' };
 function buildFxLists() {
+  const note = document.createElement('p');
+  note.className = 'muted small';
+  note.innerHTML = 'Las repeticiones que se frenan o aceleran ahora son bloques de la intro: <a href="#" id="go-rep">agregar una a la intro</a>.';
   $('#fx-trans').replaceChildren(
-    fxOptRow(REPEAT_NAME.slow, 'Un golpe se repite rápido y desacelera hasta el tempo. Repite el primer beat de lo que entra.',
-      () => previewFxItem(defaultRepeat('slow')), () => addFxNow(defaultRepeat('slow'))),
-    fxOptRow(REPEAT_NAME.fast, 'Un golpe se repite al tempo y acelera hasta que entra la canción.',
-      () => previewFxItem(defaultRepeat('fast')), () => addFxNow(defaultRepeat('fast'))),
-    fxOptRow('Remate de bombo', 'El bombo hace el ritmo de dembow, se va llenando y remata fuerte en el punto elegido (por ejemplo el coro).',
-      () => previewFxItem(defaultKickfill()), () => addFxNow(defaultKickfill())));
+    fxOptRow('Remate de bombo', 'El bombo hace un patrón que se va llenando y remata fuerte en el punto elegido (por ejemplo el coro).',
+      () => previewFxItem(defaultKickfill()), () => addFxNow(defaultKickfill())), note);
+  $('#go-rep').onclick = e => { e.preventDefault(); $('#fx-dlg').close(); openWizard('block', 'intro', { btype: 'slow' }); };
   $('#fx-gen').replaceChildren(...Object.entries(S.config.generated_fx).map(([k, v]) => {
     const bars = k === 'riser' || k === 'downlifter' ? 2 : 1;
     return fxOptRow(v.name, GEN_DESC[k] || '', () => previewFx(k, null, bars), () => addFxNow({ kind: k, name: v.name, bars }));
@@ -771,12 +893,19 @@ async function searchFx() {
   if (!list.length) { box.innerHTML = `<div class="muted small">No hay efectos${S.config.fx_dirs.length ? '' : ' (no encontré una carpeta de efectos junto a la app)'}.</div>`; return; }
   box.replaceChildren(...list.map(f => {
     const rep = document.createElement('button');
-    rep.className = 'btn ghost small rep'; rep.textContent = 'Como repetición'; rep.title = 'Usar este sonido en una repetición que se frena';
-    rep.onclick = () => addFxNow(defaultRepeat('slow', { src: 'sample', path: f.path }));
-    return fxOptRow(f.name, f.folder, () => previewFx('sample', f.path), async () => {
+    rep.className = 'btn ghost small rep'; rep.textContent = '⟳ Intro'; rep.title = 'Usar este sonido en una repetición que se frena al comienzo de la intro';
+    rep.onclick = () => {
+      S.proj.intro.unshift(newRepeatBlock('slow', 'intro', { src: 'sample', path: f.path }));
+      $('#fx-dlg').close(); changed(); select('intro', 0);
+      toast(`Repetición con «${f.name}» agregada al comienzo de la intro`);
+    };
+    const row = fxOptRow(f.name, f.folder, () => previewFx('sample', f.path), async () => {
       if (!S.fxDur[f.path]) { try { const b = await player.load(`/api/fx/audio?path=${encodeURIComponent(f.path)}`); S.fxDur[f.path] = b.duration; } catch { } }
       addFxNow({ kind: 'sample', path: f.path, name: f.name, align: 'start' });
     }, rep);
+    const add = $('.add', row); add.textContent = '+ Agregar'; add.title = 'Agregar en el momento elegido abajo';
+    row.title = `${f.name} · ${f.folder}`;
+    return row;
   }));
 }
 $('#fx-q').addEventListener('input', () => { clearTimeout(fxTimer); fxTimer = setTimeout(searchFx, 200); });
@@ -814,7 +943,8 @@ function bestShift(tid) {  // transposición más cercana a un tono compatible c
 function openWizard(kind, sec = null, preset = {}) {
   if (!S.proj) return;
   Object.assign(WZ, { kind, sec, tid: preset.tid || (kind === 'layer' && S.srcTid ? S.srcTid : S.mainTid), adjust: true, reps: 1, pos: 'end', search: false,
-    space: kind === 'layer' ? 'reverb_echo' : 'none', amt: 0.5 });
+    space: kind === 'layer' ? 'reverb_echo' : 'none', amt: 0.5, btype: preset.btype || 'audio', rbars: 2 });
+  if (WZ.btype !== 'audio') WZ.pos = sec === 'outro' ? 'end' : 'start';
   const parts = wizParts(WZ.tid);
   WZ.partId = kind === 'block' ? (sec === 'song' ? 'full' : 'loop') : (parts.some(p => p.id === 'sel') ? 'sel' : 'hook');
   WZ.stems = kind === 'layer' ? 'V' : sec === 'song' ? 'ALL' : 'D';
@@ -828,8 +958,44 @@ function openWizard(kind, sec = null, preset = {}) {
   if (!$('#wiz').open) $('#wiz').showModal();
 }
 function chip(attr, val, label, on) { return `<button class="opt ${on ? 'on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`; }
+function wizTypeRow() {  // intro / outro: trozo de canción o repetición
+  if (WZ.kind !== 'block' || WZ.sec === 'song') return '';
+  return `<div class="wrow wtype"><span class="wlabel">Tipo</span>${chip('btype', 'audio', 'Trozo de una canción', WZ.btype === 'audio')}
+    ${chip('btype', 'slow', '⟳ Repetición que se frena', WZ.btype === 'slow')}${chip('btype', 'fast', '⟳ Repetición que acelera', WZ.btype === 'fast')}</div>`;
+}
+function bindWizType(dlg) {
+  $$('[data-btype]', dlg).forEach(b => b.onclick = () => {
+    WZ.btype = b.dataset.btype;
+    WZ.pos = WZ.btype === 'audio' ? 'end' : (WZ.sec === 'outro' ? 'end' : 'start');
+    renderWizard();
+  });
+}
+function renderRepeatWizard(dlg, key) {
+  dlg.innerHTML = `
+    <div class="dlg-head"><h2>${WZ_TITLE[key]}</h2><button class="icon" data-close>✕</button></div>
+    <p class="muted small">Un golpe corto se repite y ${WZ.btype === 'slow' ? 'se frena' : 'acelera'} hasta caer justo en el bloque siguiente. ${WZ.sec === 'outro' ? 'Sirve para cerrar.' : 'Es una buena forma de empezar la intro.'}</p>
+    ${wizTypeRow()}
+    <div class="wstep"><span class="wnum">1</span><div class="wbody"><div class="wlabel">De qué canción sale el golpe</div>
+      <div class="wrow">${Object.keys(S.tracks).map(t => chip('tid', t, (t === S.mainTid ? '★ ' : '') + shortTitle(t), t === WZ.tid)).join('')}</div>
+    </div></div>
+    <div class="wstep"><span class="wnum">2</span><div class="wbody"><div class="wlabel">Largo y posición</div>
+      <div class="wrow"><span>Largo <input type="number" id="wz-rbars" min="1" max="16" value="${WZ.rbars}"> compases</span>
+        ${chip('pos', 'start', 'Al principio de la sección', WZ.pos === 'start')}${chip('pos', 'end', 'Al final', WZ.pos === 'end')}</div>
+    </div></div>
+    <p class="muted small">Por defecto repite el primer golpe de lo que viene ${WZ.sec === 'outro' ? 'antes' : 'después'}. En su tarjeta puedes elegir otro golpe, uno de tu pack o hacerlo más corto.</p>
+    <div class="dlg-foot"><button class="btn ghost" data-close>Cancelar</button><span class="grow"></span>
+      <button class="btn ghost" id="wz-play">▶ Escuchar</button><button class="btn primary" id="wz-add">Agregar</button></div>`;
+  $$('[data-close]', dlg).forEach(b => b.onclick = () => dlg.close());
+  bindWizType(dlg);
+  $$('[data-tid]', dlg).forEach(b => b.onclick = () => { WZ.tid = b.dataset.tid; renderWizard(); });
+  $$('[data-pos]', dlg).forEach(b => b.onclick = () => { WZ.pos = b.dataset.pos; renderWizard(); });
+  $('#wz-rbars').onchange = e => { WZ.rbars = clamp(Math.round(+e.target.value) || 2, 1, 16); };
+  $('#wz-play').onclick = () => playBlock(wizBlock(), 'wiz');
+  $('#wz-add').onclick = wizAdd;
+}
 function renderWizard() {
   const dlg = $('#wiz'), key = WZ.kind === 'layer' ? 'layer' : WZ.sec;
+  if (WZ.kind === 'block' && WZ.btype && WZ.btype !== 'audio') return renderRepeatWizard(dlg, key);
   const parts = wizParts(WZ.tid);
   if (!parts.some(p => p.id === WZ.partId)) WZ.partId = parts[0].id;
   const part = parts.find(p => p.id === WZ.partId);
@@ -846,6 +1012,7 @@ function renderWizard() {
   dlg.innerHTML = `
     <div class="dlg-head"><h2>${WZ_TITLE[key]}</h2><button class="icon" data-close>✕</button></div>
     <p class="muted small">${WZ_DESC[key]}</p>
+    ${wizTypeRow()}
     <div class="wstep"><span class="wnum">1</span><div class="wbody"><div class="wlabel">Canción</div>
       <div class="wrow">${Object.keys(S.tracks).map(t => chip('tid', t, (t === S.mainTid ? '★ ' : '') + shortTitle(t), t === WZ.tid)).join('')}
         <button class="opt ghost" data-search>Buscar otra canción…</button></div>
@@ -879,6 +1046,7 @@ function renderWizard() {
   $$('[data-part]', dlg).forEach(b => b.onclick = () => { WZ.partId = b.dataset.part; renderWizard(); });
   $$('[data-stems]', dlg).forEach(b => b.onclick = () => { WZ.stems = b.dataset.stems; renderWizard(); });
   $$('[data-pos]', dlg).forEach(b => b.onclick = () => { WZ.pos = b.dataset.pos; renderWizard(); });
+  bindWizType(dlg);
   $$('[data-space]', dlg).forEach(b => b.onclick = () => { WZ.space = b.dataset.space; renderWizard(); });
   $$('[data-amt]', dlg).forEach(b => b.onclick = () => { WZ.amt = +b.dataset.amt; renderWizard(); });
   $('[data-search]', dlg).onclick = () => { WZ.search = !WZ.search; renderWizard(); if (WZ.search) $('#wz-q').focus(); };
@@ -911,6 +1079,11 @@ function renderWizard() {
   };
 }
 function wizBlock() {
+  if (WZ.kind === 'block' && WZ.btype && WZ.btype !== 'audio') {
+    const r = newRepeatBlock(WZ.btype, WZ.sec, { bars: WZ.rbars });
+    if (WZ.tid !== r.tid) Object.assign(r, { tid: WZ.tid, bar: T(WZ.tid).info.suggest.intro_loop.start, stems: stemsOf(['drums']) });
+    return r;
+  }
   const part = wizParts(WZ.tid).find(p => p.id === WZ.partId);
   const stems = stemsOf(STEM_OPTS.find(s => s[0] === WZ.stems)[2]);
   const extra = { repeat: WZ.reps, space: WZ.space, space_amt: WZ.amt };
@@ -933,7 +1106,7 @@ $('#add-layer').onclick = () => openWizard('layer');
 
 // ------------------------------------------------------------------ ayuda en secciones vacías
 const HINT = {
-  intro: ['La intro suena antes de la canción y sirve para mezclar entrando. Elige una plantilla arriba o agrega un bloque.', '+ Agregar bloque', () => openWizard('block', 'intro')],
+  intro: ['La intro suena antes de la canción y sirve para mezclar entrando. Elige una plantilla arriba o agrega un bloque, por ejemplo una repetición que se frena para empezar.', '+ Agregar bloque', () => openWizard('block', 'intro')],
   song: ['Aquí va la canción. Agrégala completa o por partes.', '+ Agregar la canción', () => openWizard('block', 'song')],
   outro: ['La outro es opcional y sirve para mezclar saliendo con un final largo de batería o instrumental.', '+ Agregar bloque', () => openWizard('block', 'outro')],
   layers: ['Las capas suenan encima del arreglo. Sirven para poner la acapella del coro sobre la batería o la voz de otra canción (mashup).', '+ Agregar capa', () => openWizard('layer')],
@@ -1235,11 +1408,37 @@ $('#q').addEventListener('keydown', e => {
   else if (e.key === 'Escape') $('#results').classList.add('hidden');
 });
 document.addEventListener('click', e => { if (!e.target.closest('.search')) $('#results').classList.add('hidden'); });
-function pick(i, mode) { const r = results[i]; $('#results').classList.add('hidden'); $('#q').value = ''; openPath(r.path, r.name, mode); }
+// Ventana para elegir entre opciones; devuelve el id elegido o null si se cancela
+function askChoice(title, text, options) {
+  return new Promise(resolve => {
+    const dlg = $('#choice');
+    dlg.innerHTML = `<h2></h2><p class="muted"></p><div class="choice-opts"></div><div class="dlg-foot"><span class="grow"></span><button class="btn ghost" data-c="">Cancelar</button></div>`;
+    $('h2', dlg).textContent = title; $('p', dlg).textContent = text;
+    const box = $('.choice-opts', dlg);
+    for (const [id, label, desc] of options) {
+      const b = document.createElement('button'); b.className = 'btn choice-btn'; b.dataset.c = id;
+      b.innerHTML = '<b></b><small></small>'; $('b', b).textContent = label; $('small', b).textContent = desc;
+      box.append(b);
+    }
+    $$('[data-c]', dlg).forEach(b => b.onclick = () => { dlg.close(); resolve(b.dataset.c || null); });
+    dlg.onclose = () => resolve(null);
+    dlg.showModal();
+  });
+}
+const OPEN_CHOICES = name => ['¿Qué hacemos con esta canción?', `Tienes un proyecto abierto con «${mainInfo().title}». Elegiste «${name}».`, [
+  ['add', 'Agregarla al proyecto actual', 'Para usarla como capa o mashup. Tu arreglo no cambia.'],
+  ['new', 'Empezar un proyecto nuevo con ella', 'El proyecto actual queda guardado y vuelve si abres esa canción otra vez.'],
+]];
+async function pick(i, mode) {
+  const r = results[i]; $('#results').classList.add('hidden'); $('#q').value = '';
+  if (mode === 'new' && S.proj) { mode = await askChoice(...OPEN_CHOICES(r.name)); if (!mode) return; }
+  openPath(r.path, r.name, mode);
+}
 
 // subir / arrastrar
 async function uploadFile(f) {
-  const mode = S.proj && confirm(`¿Agregar «${f.name}» al proyecto actual (mashup)?\n\nAceptar = agregar · Cancelar = abrir como proyecto nuevo`) ? 'add' : 'new';
+  const mode = S.proj ? await askChoice(...OPEN_CHOICES(f.name)) : 'new';
+  if (!mode) return;
   setProgress(true, f.name, 0, 'Copiando archivo…');
   const fd = new FormData(); fd.append('file', f);
   try {

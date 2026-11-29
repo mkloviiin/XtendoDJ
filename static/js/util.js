@@ -47,7 +47,7 @@ export function placeBlocks(p) {
   const out = [], idx = { intro: 0, song: 0, outro: 0 };
   let prevEnd = 0, prevLen = 0;
   mainBlocks(p).forEach((b, i) => {
-    const len = b.bars * b.repeat * 4;
+    const len = Math.round(b.bars * b.repeat * 4);   // beats (los compases admiten cuartos)
     const ov = i === 0 ? 0 : Math.round(Math.min(Math.max(+b.overlap || 0, 0) * 4, prevLen));
     const start = prevEnd - ov;
     out.push({ b, role: b.role, index: idx[b.role]++, start, len, prevEnd: i ? prevEnd : null, prevLen });

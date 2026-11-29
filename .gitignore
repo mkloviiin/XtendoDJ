@@ -17,3 +17,6 @@ templates.json
 *.flac
 *.m4a
 rekordbox_extended.xml
+
+# audios de prueba locales
+opciones_remate/

@@ -34,12 +34,17 @@ _UP = np.linspace(0, 1, XFADE, dtype=np.float32)
 _DOWN = _UP[::-1].copy()
 
 
+def beats_of(b):
+    """Largo de un bloque en beats. Los compases admiten cuartos (0.25 = 1 beat), así siempre es entero."""
+    return int(round(float(b["bars"]) * int(b["repeat"]) * 4))
+
+
 def place(main):
     """Beat de inicio de cada bloque principal. Van uno tras otro, salvo que un bloque tenga `overlap`
     (compases): entonces entra esa cantidad de compases antes de que termine el anterior y suenan juntos."""
     out, prev_end, prev_len = [], 0, 0
     for i, b in enumerate(main):
-        length = int(b["bars"]) * int(b["repeat"]) * 4
+        length = beats_of(b)
         ov = 0 if i == 0 else int(round(min(max(float(b.get("overlap") or 0), 0) * 4, prev_len)))
         start = prev_end - ov
         out.append((b, start, length))
@@ -107,8 +112,8 @@ def _render_source(track, stems, start_bar, nbars, out_beat0, tm, semis, quality
     """Compases [start_bar, start_bar+nbars) de la pista ubicados desde el beat de salida `out_beat0`.
     Devuelve (audio que cubre [O0-pre, O1+post], O0)."""
     g = track.grid
-    nb = nbars * 4
-    S = (g["g0"] + start_bar * g["bar"] + np.arange(nb + 1) * g["beat"]) * SR
+    nb = int(round(nbars * 4))
+    S = (g["g0"] + float(start_bar) * g["bar"] + np.arange(nb + 1) * g["beat"]) * SR
     O = tm.sample(out_beat0 + np.arange(nb + 1))
     O0, O1 = int(round(O[0])), int(round(O[-1]))
     n_out = (O1 - O0) + pre + post
@@ -135,8 +140,9 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
     """Renderiza un bloque/capa completo (todas sus repeticiones) con sus efectos.
     Devuelve (buf, offset_absoluto, [piezas extra])."""
     track = store.get(b["tid"])
-    bars, reps = int(b["bars"]), int(b["repeat"])
-    total_beats = bars * reps * 4
+    bars, reps = float(b["bars"]), int(b["repeat"])
+    total_beats = beats_of(b)
+    start_bar = float(b["start"])
     Ostart = int(round(tm.sample(out_beat0)))
     Oend = int(round(tm.sample(out_beat0 + total_beats)))
     core = Oend - Ostart
@@ -145,21 +151,49 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
     buf = np.zeros((2, core + pre + H), np.float32)
     semis = float(b.get("semis") or 0)
 
+    if b.get("kind") == "repeat":
+        # bloque «repetición»: un golpe que se repite y se frena (o acelera) hasta caer en el bloque siguiente
+        # largo de beat sin redondear: así una curva cortada suena idéntica al comienzo de la completa
+        bl = (tm.sample(out_beat0 + total_beats) - tm.sample(out_beat0)) / total_beats
+        # la curva puede ser más larga que el bloque: entonces suena solo su comienzo (se corta, no se acelera)
+        curve = max(float(b.get("curve") or 0), float(b["bars"]))
+        span = curve * 4 * bl
+        x = dsp.gen_repeat(repeat_hit(b, bl), bl, span, b.get("direction") or "slow")
+        m = min(x.shape[1], buf.shape[1] - pre)
+        buf[:, pre:pre + m] += x[:, :m]
+        if span > core + 1:  # corte: desvanecido corto al final del bloque para que no haga «click»
+            k = min(256, core)
+            buf[:, pre + core - k:pre + core] *= np.linspace(1, 0, k, dtype=np.float32)
+            buf[:, pre + core:] = 0
+        reps = 0   # no hay repeticiones de audio de la canción que renderizar
+
     for r in range(reps):
         ob = out_beat0 + r * bars * 4
         p = 0 if (at_output_start and r == 0) else H
-        seg, O0 = _render_source(track, b["stems"], int(b["start"]), bars, ob, tm, semis, quality, p, H)
-        if duck and b["stems"].get("drums", 0) > 0:
-            # tramos sin la batería de la canción (mientras suena un remate de bombo)
-            s_abs = O0 - p
-            regs = [(max(a, s_abs), min(c, s_abs + seg.shape[1])) for a, c in duck if a < s_abs + seg.shape[1] and c > s_abs]
-            if regs:
-                nd, _ = _render_source(track, {**b["stems"], "drums": 0}, int(b["start"]), bars, ob, tm, semis, quality, p, H)
+        seg, O0 = _render_source(track, b["stems"], start_bar, bars, ob, tm, semis, quality, p, H)
+        if duck:
+            # tramos donde se silencian algunos stems (mientras suena un remate de bombo)
+            s_abs, e_abs = O0 - p, O0 - p + seg.shape[1]
+            by_mute = {}
+            for a, c, mute, kit in duck:
+                if a < e_abs and c > s_abs and any(b["stems"].get(k, 0) > 0 for k in mute):
+                    by_mute.setdefault((mute, kit), []).append((max(a, s_abs), min(c, e_abs)))
+            for (mute, kit), regs in by_mute.items():
+                kept = {k: (0 if k in mute else v) for k, v in b["stems"].items()}
+                if any(v > 0 for v in kept.values()):
+                    alt, _ = _render_source(track, kept, start_bar, bars, ob, tm, semis, quality, p, H)
+                    alt = alt[:, :seg.shape[1]]
+                else:
+                    alt = np.zeros_like(seg)
+                if kit and "drums" in mute and b["stems"].get("drums", 0) > 0:
+                    # acompañamiento: caja y hi-hats de la canción (su batería sin el bombo)
+                    dr, _ = _render_source(track, {"drums": b["stems"]["drums"]}, start_bar, bars, ob, tm, semis, quality, p, H)
+                    alt = alt + dsp.highpass(dsp.highpass(dr[:, :seg.shape[1]], 180), 180)
                 m = np.zeros(seg.shape[1], np.float32)
                 for a, c in regs:
                     m[a - s_abs:c - s_abs] = 1
                 m = np.convolve(m, np.ones(221, np.float32) / 221, mode="same")   # ~5 ms de transición
-                seg = seg * (1 - m) + nd[:, :seg.shape[1]] * m
+                seg = seg * (1 - m) + alt * m
         if p and seg.shape[1] >= XFADE:
             seg[:, :XFADE] *= _UP
         if seg.shape[1] >= XFADE:
@@ -177,7 +211,7 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
 
     end = b.get("end") or "none"
     if end in ("roll1", "roll2", "roll4"):
-        L = min({"roll1": 1, "roll2": 2, "roll4": 4}[end], bars * reps) * 4
+        L = min({"roll1": 1, "roll2": 2, "roll4": 4}[end], total_beats // 4) * 4
         r0, r1 = beat_pos(total_beats - L), pre + core
         buf[:, r0:r1] = dsp.roll(buf[:, r0:r1].copy(), beat_len)
     elif end == "stutter":
@@ -273,10 +307,29 @@ def kick_hit(f, beat_len):
             best = (e, seg)
     if best is None:
         return np.zeros((2, n), np.float32)
-    return dsp.lowpass(best[1], 4000)   # sin platillos ni hi-hats
+    return dsp.lowpass(best[1], 9000)   # quita el brillo de platillos sin apagar el «click» del bombo
+
+
+DUCK_MODES = {  # qué se silencia mientras suena el remate de bombo
+    "none": None,
+    "drums": frozenset({"drums"}),
+    "drums_bass": frozenset({"drums", "bass"}),
+    "all": frozenset({"vocals", "drums", "bass", "other"}),
+}
+
+
+def duck_mode(f):
+    m = f.get("duck_mode")
+    if m in DUCK_MODES:
+        return m
+    return "drums" if f.get("duck", True) else "none"   # proyectos guardados antes de existir el modo
 
 
 def fill_bars(f):
+    """Largo del remate en compases: el que eligió el usuario (0.25–4) o el del patrón."""
+    ln = f.get("length")
+    if ln:
+        return float(min(4.0, max(0.25, round(float(ln) * 4) / 4)))
     return dsp.kick_pattern(f.get("pattern"))["len"] / 4
 
 
@@ -290,7 +343,7 @@ def _render_fx(f, starts, tm):
     elif kind == "kickfill":  # el remate cae en el punto elegido; el patrón suena antes
         bpm = tm.bpm[int(np.clip(np.floor(beat) - 1, 0, len(tm.bpm) - 1))] if beat > 0 else tm.bpm[0]
         beat_len = 60.0 / bpm * SR
-        x, roff = dsp.gen_kickfill(kick_hit(f, beat_len), beat_len, f.get("pattern") or dsp.DEFAULT_KICK)
+        x, roff = dsp.gen_kickfill(kick_hit(f, beat_len), beat_len, f.get("pattern") or dsp.DEFAULT_KICK, fill_bars(f) * 4)
         anchor = int(round(beat * 60.0 / tm.bpm[0] * SR)) if beat <= 0 else int(round(tm.sample(beat)))
         pos = anchor - roff
         align = "start"
@@ -334,15 +387,16 @@ def render(project, quality="fast", loop=False):
     main_end = int(round(tm.sample(tm.main_beats)))
     pieces, markers = [], []
 
-    # Remates de bombo con «cortar la batería»: tramos donde la canción suena sin su batería
+    # Remates de bombo: tramos donde se silencian stems de la canción (y de las capas) mientras suenan
     duck = []
     for f in project.get("fx", []):
-        if f.get("kind") == "kickfill" and f.get("duck", True):
+        mute = DUCK_MODES.get(duck_mode(f)) if f.get("kind") == "kickfill" else None
+        if mute:
             anchor = starts[f.get("sec", "intro")] + float(f.get("at", 0)) * 4
             a = int(round(tm.sample(max(0.0, anchor - fill_bars(f) * 4))))
             c = int(round(tm.sample(max(0.0, anchor))))
             if c > a:
-                duck.append((a, c))
+                duck.append((a, c, mute, f.get("accomp") == "kit"))
 
     for i, (b, pos, nb) in enumerate(placed):
         buf, off, extra = _render_block(b, pos, tm, quality, at_output_start=(pos == 0), duck=duck)
@@ -350,8 +404,8 @@ def render(project, quality="fast", loop=False):
         # Anacrusa: si la canción arranca en el compás 1 y hay audio antes del primer beat
         # (un "yeah", una entrada de voz), suena encima del final del bloque anterior.
         t = store.get(b["tid"])
-        if (b["role"] == "song" and int(b["start"]) == 0 and pos >= 4 and b.get("pickup", True)
-                and t.grid["first_bar"] == -1):
+        if (b["role"] == "song" and b.get("kind") != "repeat" and float(b["start"]) == 0 and pos >= 4
+                and b.get("pickup", True) and t.grid["first_bar"] == -1):
             seg, O0 = _render_source(t, b["stems"], -1, 1, pos - 4, tm, float(b.get("semis") or 0), quality, 0, 0)
             k = min(H, seg.shape[1])
             if k:
@@ -363,8 +417,8 @@ def render(project, quality="fast", loop=False):
 
     for j, L in enumerate(project.get("layers", [])):
         beat = starts[L.get("sec", "intro")] + float(L.get("at", 0)) * 4
-        nb = int(L["bars"]) * int(L["repeat"]) * 4
-        buf, off, extra = _render_block(L, beat, tm, quality, at_output_start=(beat <= 0))
+        nb = beats_of(L)
+        buf, off, extra = _render_block(L, beat, tm, quality, at_output_start=(beat <= 0), duck=duck)
         pieces += [(off, buf), *extra]
         markers.append({"lane": "layer", "index": j, "time": float(tm.time(beat)), "end": float(tm.time(beat + nb))})
 

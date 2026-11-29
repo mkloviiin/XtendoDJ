@@ -189,11 +189,13 @@ KICK_PATTERNS = {
     "D": {"name": "Acelera parejo (lentito → rápido)", "len": 8, "beats": None},   # se calcula al usarlo
     "E": {"name": "Corcheas → semicorcheas", "len": 8,
           "beats": [k / 2 for k in range(8)] + [4, 4.5, 5, 5.5] + [6 + k / 4 for k in range(8)]},
-    "F": {"name": "Dembow con pausa antes del remate", "len": 8,
-          "beats": _s(0, 3, 6, 8, 11, 14, 16, 19, 22, 24, 27)},
     "G": {"name": "Negras → tresillos → seisillos", "len": 8,
           "beats": [0, 1, 2, 3] + [4 + k / 3 for k in range(6)] + [6 + k / 6 for k in range(12)]},
     "H": {"name": "Corto, 1 compás", "len": 4, "beats": _s(0, 3, 6, 8, 10, 11, 12, 13, 14, 15)},
+    "L": {"name": "Doble bombo por tiempo", "len": 8,
+          "beats": _s(0, 3, 4, 7, 8, 11, 12, 15, 16, 18, 19, 20, 22, 23, *range(24, 32))},
+    "M": {"name": "Rápido que se frena (ritardando)", "len": 8, "beats": None, "decel": True},  # se calcula al usarlo
+    "R": {"name": "Corto: lento y rápido (1 compás)", "len": 4, "beats": [0, 2, 2.5, 3, 3.25, 3.5, 3.75]},
 }
 DEFAULT_KICK = "A"
 
@@ -201,16 +203,46 @@ DEFAULT_KICK = "A"
 def kick_pattern(pid):
     pat = KICK_PATTERNS.get(pid) or KICK_PATTERNS[DEFAULT_KICK]
     if pat["beats"] is None:
-        pat["beats"] = _accel_beats(pat["len"])
+        pat["beats"] = _accel_beats(pat["len"], 0.125, 1.0) if pat.get("decel") else _accel_beats(pat["len"])
     return pat
 
 
-def gen_kickfill(hit, beat_len, pid):
+def kick_times(pid, length_beats=None):
+    """Golpes del remate (en beats) para un largo dado. El golpe final queda fijo al final: si es más corto
+    que el patrón suena solo su final; si es más largo, se agregan compases del ritmo base adelante."""
+    pat = kick_pattern(pid)
+    plen = pat["len"]
+    total = float(length_beats or plen)
+    if total <= plen:
+        cut = plen - total
+        times = [b - cut for b in pat["beats"] if b >= cut - 1e-9]
+    else:
+        extra = total - plen
+        base = [b for b in pat["beats"] if b < 4] or [0, 1, 2, 3]
+        prefix = [k * 4 + b for k in range(int(np.ceil(extra / 4))) for b in base if k * 4 + b < extra - 1e-9]
+        times = prefix + [b + extra for b in pat["beats"]]
+    return times, total
+
+
+def punch(hit):
+    """Más «pegue» para el bombo: refuerza el ataque, satura levemente y normaliza."""
+    x = hit.astype(np.float32).copy()
+    n = x.shape[1]
+    a = min(n, int(0.006 * SR))                 # primeros 6 ms: el «click» del golpe
+    if a > 1:
+        x[:, :a] *= np.linspace(1.8, 1.0, a, dtype=np.float32)
+    peak = float(np.abs(x).max()) + 1e-9
+    x = np.tanh(1.6 * x / peak) / np.tanh(1.6)  # saturación suave (más cuerpo y presencia)
+    return (x * 0.95).astype(np.float32)
+
+
+def gen_kickfill(hit, beat_len, pid, length_beats=None):
     """Remate de bombo: el patrón y, al final, un golpe más fuerte en el «1» siguiente.
     Devuelve (audio, muestra donde cae el remate)."""
-    pat = kick_pattern(pid)
-    step, total = beat_len, pat["len"]
-    times = list(pat["beats"]) + [total]
+    step = beat_len
+    times, total = kick_times(pid, length_beats)
+    times = list(times) + [total]
+    hit = punch(hit)
     L = hit.shape[1]
     remate = int(round(total * step))
     out = np.zeros((2, remate + L), np.float32)
@@ -221,7 +253,7 @@ def gen_kickfill(hit, beat_len, pid):
         fi, fo = min(16, m // 4), min(220, m // 3)
         seg[:, :fi] *= np.linspace(0, 1, fi, dtype=np.float32)
         seg[:, m - fo:] *= np.linspace(1, 0, fo, dtype=np.float32)
-        vel = 1.15 if last else 0.65 + 0.35 * s / total
+        vel = 1.15 if last else 0.8 + 0.2 * s / total
         p = int(round(s * step))
         out[:, p:p + m] += seg * vel
     return out, remate
