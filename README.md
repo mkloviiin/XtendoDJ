@@ -1,12 +1,11 @@
 # XtendoDJ
 
 Aplicación local para crear **versiones extended, edits, transiciones y mashups** para sets de DJ,
-sin necesidad de un DAW. Separa cada canción en stems con IA, detecta tempo, compases, tono y coro,
+sin necesidad de saber utilizar un DAW. Separa cada canción en stems con IA, detecta tempo, compases, tono y coro,
 y permite armar intros y outros por bloques desde una interfaz web. El resultado se exporta con tags,
 carátula y un XML con grilla y hot cues listo para importar en rekordbox.
 
-Pensada para reggaetón y música urbana (tempo constante), pero funciona con cualquier género
-producido sobre grilla: house, guaracha, pop, dembow, trap.
+Pensada para cualquier género o canción con tempo constante
 
 Todo corre en tu computador: no se sube audio a ningún servicio.
 
