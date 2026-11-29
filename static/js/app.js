@@ -1,4 +1,4 @@
-// Extended Studio — lógica de la interfaz
+// XtendoDJ — lógica de la interfaz
 import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, ENDS, FADES, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts } from './util.js';
 import { player } from './player.js';
 import { WaveView } from './waveview.js';
@@ -686,7 +686,7 @@ function renderTrackInfo() {
   $('#t-bpm').textContent = i.grid.bpm.toFixed(2);
   $('#t-key').textContent = i.key ? `${i.key.name} · ${i.key.camelot}` : '—';
   $('#t-dur').textContent = fmtTime(i.duration);
-  document.title = `${i.title} · Extended Studio`;
+  document.title = `${i.title} · XtendoDJ`;
 }
 
 function renderTabs() {

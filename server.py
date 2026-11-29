@@ -1,4 +1,4 @@
-"""Extended Studio — servidor local. Ejecutar con iniciar.bat"""
+"""XtendoDJ — servidor local. Ejecutar con iniciar.bat"""
 import io
 import json
 import os
@@ -34,7 +34,7 @@ SETTINGS = ROOT / "settings.json"
 PORT = 8765
 SKIP_DIRS = {"App", "PioneerDJ", "rekordbox", ".venv", "cache", "uploads"}
 
-app = FastAPI(title="Extended Studio")
+app = FastAPI(title="XtendoDJ")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 executor = ThreadPoolExecutor(max_workers=1)   # GPU / trabajos largos, en serie
 jobs: Dict[str, dict] = {}
@@ -554,7 +554,7 @@ def reveal(req: PathReq):
 
 if __name__ == "__main__":
     url = f"http://127.0.0.1:{PORT}"
-    print(f"\n  Extended Studio corriendo en {url}\n  (cierra esta ventana para detenerlo)\n")
+    print(f"\n  XtendoDJ corriendo en {url}\n  (cierra esta ventana para detenerlo)\n")
     if "--no-browser" not in sys.argv:
         threading.Timer(1.5, lambda: webbrowser.open(url)).start()
     executor.submit(store.warmup)

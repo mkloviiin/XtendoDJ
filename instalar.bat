@@ -1,5 +1,5 @@
 @echo off
-title Extended Studio - instalacion
+title XtendoDJ - instalacion
 cd /d "%~dp0"
 
 where py >nul 2>nul

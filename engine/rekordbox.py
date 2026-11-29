@@ -12,7 +12,7 @@ def location(p):
     return "file://localhost/" + quote(s, safe="/:()[]!$&'*+,;=~@")
 
 
-def update(xml_path, audio_path, name, artist, bpm, duration, cues, tempo=None, playlist="Extended Studio"):
+def update(xml_path, audio_path, name, artist, bpm, duration, cues, tempo=None, playlist="XtendoDJ"):
     """`tempo`: lista de (tiempo_s, bpm, beat_en_compás). Si es None, grilla constante desde 0."""
     xml_path = Path(xml_path)
     audio_path = Path(audio_path)

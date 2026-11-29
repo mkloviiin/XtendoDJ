@@ -1,4 +1,4 @@
-# Extended Studio
+# XtendoDJ
 
 Aplicación local para crear **versiones extended, edits, transiciones y mashups** para sets de DJ,
 sin necesidad de un DAW. Separa cada canción en stems con IA, detecta tempo, compases, tono y coro,
@@ -122,7 +122,7 @@ carpeta padre, y la salida por defecto es `<carpeta de música>/Extended`.
 
 ```
 Música/
-├── Extended Studio/      <- este repositorio
+├── XtendoDJ/             <- este repositorio
 ├── Reggaeton/
 ├── Efectos DJ/           <- se detecta como carpeta de efectos
 └── ...
@@ -241,7 +241,7 @@ Con la opción "rekordbox.xml" activa, cada exportación agrega la pista a
 
 Para importarla:
 1. En rekordbox: Preferencias, Avanzado, Base de datos, "rekordbox xml": elige `rekordbox_extended.xml`.
-2. En el panel izquierdo aparece "rekordbox xml", con la playlist "Extended Studio".
+2. En el panel izquierdo aparece "rekordbox xml", con la playlist "XtendoDJ".
 3. Arrastra las pistas a tu colección o usa "Importar a la colección".
 
 ---
