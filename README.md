@@ -2,13 +2,12 @@
 
 [Leer en español](README.es.md)
 
-XtendoDJ is a local app for building **extended versions, edits, transitions and mashups** for DJ sets.
-It splits each song into stems with AI, detects tempo, bars, key and chorus, and lets you arrange intros
-and outros from a web interface. Exports keep the original tags and cover art and come with an XML file
-(beat grid and hot cues) ready to import into rekordbox.
+XtendoDJ is a local app for building **extended versions, edits, transitions and mashups** for DJ sets,
+without needing to know how to use a DAW. It splits each song into stems with AI, detects tempo, bars, key
+and chorus, and lets you arrange intros and outros from a web interface. Exports keep the original tags and
+cover art and come with an XML file (beat grid and hot cues) ready to import into rekordbox.
 
-It was built with reggaeton and Latin urban music in mind, and it works with any genre produced on a grid,
-such as house, guaracha, pop, dembow or trap. All processing happens on your own computer.
+It is designed for any genre or song with a constant tempo. All processing happens on your own computer.
 
 ![Main view with the song split into stems, the beat grid and the output timeline](docs/img/editor.png)
 

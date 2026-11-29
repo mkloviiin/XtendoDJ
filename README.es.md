@@ -3,12 +3,12 @@
 [Read in English](README.md)
 
 XtendoDJ es una aplicación local para crear **versiones extended, edits, transiciones y mashups** para sets
-de DJ. Separa cada canción en stems con IA, detecta tempo, compases, tono y coro, y permite armar intros y
-outros desde una interfaz web. Lo exportado conserva los tags y la carátula del original e incluye un XML
-con grilla y hot cues listo para importar en rekordbox.
+de DJ, sin necesidad de saber utilizar un DAW. Separa cada canción en stems con IA, detecta tempo, compases,
+tono y coro, y permite armar intros y outros desde una interfaz web. Lo exportado conserva los tags y la
+carátula del original e incluye un XML con grilla y hot cues listo para importar en rekordbox.
 
-Está pensada para reggaetón y música urbana, y sirve para cualquier género producido sobre grilla, como
-house, guaracha, pop, dembow o trap. Todo el procesamiento ocurre en tu propio computador.
+Está pensada para cualquier género o canción con tempo constante. Todo el procesamiento ocurre en tu
+propio computador.
 
 ![Vista general con la canción separada en stems, la grilla y la línea de tiempo del resultado](docs/img/editor.png)
 
