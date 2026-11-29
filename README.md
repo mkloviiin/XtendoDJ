@@ -1,333 +1,328 @@
 # XtendoDJ
 
-Aplicación local para crear **versiones extended, edits, transiciones y mashups** para sets de DJ,
-sin necesidad de un DAW. Separa cada canción en stems con IA, detecta tempo, compases, tono y coro,
-y permite armar intros y outros por bloques desde una interfaz web. El resultado se exporta con tags,
-carátula y un XML con grilla y hot cues listo para importar en rekordbox.
+[Leer en español](README.es.md)
 
-Pensada para reggaetón y música urbana (tempo constante), pero funciona con cualquier género
-producido sobre grilla: house, guaracha, pop, dembow, trap.
+XtendoDJ is a local app for building **extended versions, edits, transitions and mashups** for DJ sets.
+It splits each song into stems with AI, detects tempo, bars, key and chorus, and lets you arrange intros
+and outros from a web interface. Exports keep the original tags and cover art and come with an XML file
+(beat grid and hot cues) ready to import into rekordbox.
 
-Todo corre en tu computador: no se sube audio a ningún servicio.
+It was built with reggaeton and Latin urban music in mind, and it works with any genre produced on a grid,
+such as house, guaracha, pop, dembow or trap. All processing happens on your own computer.
 
-![Vista general: canción separada en stems, grilla y línea de tiempo del resultado](docs/img/editor.png)
+![Main view with the song split into stems, the beat grid and the output timeline](docs/img/editor.png)
 
 <details>
-<summary>Más capturas</summary>
+<summary>More screenshots</summary>
 
-**Arreglo:** intro Hype con el coro en acapella, acapella de otra canción transpuesta (mashup),
-repetición que se frena antes del compás 1, riser e impacto en la entrada de la canción.
+The arrangement below has a Hype intro with the chorus a cappella, an a cappella from another song
+transposed into key, a slow-down repeat before bar 1, and a riser and impact where the song comes in.
 
-![Arreglo con bloques, capas y efectos](docs/img/arreglo.png)
+![Arrangement with blocks, layers and effects](docs/img/arreglo.png)
 
-**Ajuste de grilla:** zoom sobre los bombos con líneas en cada beat y metrónomo activado.
+The grid view below is zoomed in on the kicks, with a line on every beat and the metronome turned on.
 
-![Ajuste manual de la grilla](docs/img/grilla.png)
+![Manual beat grid adjustment](docs/img/grilla.png)
 
 </details>
 
 ---
 
-## Funciones
+## Features
 
-**Análisis automático**
-- Separación en cuatro stems (voz, batería, bajo, otros) con Demucs.
-- Detección de beats y downbeats con beat_this, ajuste a una grilla de tempo constante y afinado
-  al inicio real de los bombos (precisión típica bajo 1 ms en música producida en DAW).
-- Tonalidad en notación tradicional y Camelot.
-- Detección del coro y división aproximada en secciones (intro, verso, coro, break, outro).
+### Automatic analysis
+- Four-stem separation (vocals, drums, bass, other) with Demucs.
+- Beat and downbeat detection with beat_this, fitted to a constant-tempo grid and refined to the actual
+  start of the kicks (typically within 1 ms on music produced in a DAW).
+- Key detection in standard and Camelot notation.
+- Chorus detection and an approximate split into sections (intro, verse, chorus, break, outro).
 
-**Arreglo por bloques**
-- Intro, canción y outro construidas con loops de compases: inicio, largo, repeticiones y qué stems suenan.
-- Plantillas incluidas (DJ 32, DJ 16, Hype, solo batería, instrumental) y plantillas propias.
-  Por defecto solo se arma la intro y la canción sigue hasta su final natural; la outro es opcional
-  (plantillas "con outro" o bloques agregados a mano).
-- Editor de estructura: divide la canción por secciones para quitar, repetir o reordenar partes.
-- Línea de tiempo del resultado con carriles Principal, Capas y FX; las capas y efectos se arrastran
-  y se ajustan al beat.
-- Deshacer y rehacer.
+### Arrangement
+- Intro, song and outro built from loops of bars, each with its own start, length, repeats and active stems.
+- Built-in templates (DJ 32, DJ 16, Hype, drums only, instrumental) and your own saved templates.
+  By default only the intro is built and the song plays through to its natural ending. Outros are optional,
+  through the "con outro" templates or blocks added by hand.
+- A structure editor splits the song into sections so you can remove, repeat or reorder parts.
+- The output timeline has Main, Layers and FX lanes. Layers and effects can be dragged and snap to the beat.
+- Undo and redo.
 
-**Efectos**
-- Por bloque: barridos de filtro (low-pass / high-pass), fade in/out, redoble (build-up),
-  stutter, silencio antes del drop y echo out.
-- Efectos de sonido desde tu propia carpeta de samples, ubicados en el compás exacto.
-- Efectos generados: riser, downlifter, impacto y sub drop, ajustados al tempo.
-- Repetición que se frena (o acelera): un golpe corto que se repite rápido y desacelera hasta caer
-  justo en el tempo de la canción. Útil como entrada de transición; puede sonar antes del compás 1.
+### Effects
+- Per-block filter sweeps (low-pass and high-pass), fades, drum rolls (build-ups), stutter, a silent beat
+  before the drop, and echo out.
+- Sound effects from your own sample folder, placed on an exact bar.
+- Generated riser, downlifter, impact and sub drop, synced to the tempo.
+- Slow-down repeat. A short hit repeats fast and slows down until it lands exactly on the song's tempo,
+  and a speed-up version does the opposite. It works well as a transition entry and can play before bar 1.
 
-**Tempo y tono**
-- Cambiar el BPM de todo el resultado sin alterar el tono (Rubber Band).
-- Rampas de tempo dentro de un bloque, por ejemplo de 95 a 128 BPM para pasar de reggaetón a guaracha.
-  La grilla exportada a rekordbox sigue la rampa beat a beat.
-- Transposición por semitonos con preservación de formantes en voces.
+### Tempo and key
+- Change the BPM of the whole result while keeping the key (Rubber Band).
+- Tempo ramps inside a block, for example from 95 to 128 BPM to move from reggaeton into guaracha.
+  The beat grid exported to rekordbox follows the ramp beat by beat.
+- Pitch shifting by semitones, with formant preservation on vocals.
 
-**Mashups**
-- Agrega otras canciones al proyecto y usa sus stems como capas (por ejemplo, una acapella sobre
-  el instrumental de otro tema).
-- Ajuste automático al tempo del proyecto y sugerencia de transposición a una tonalidad compatible
-  según la rueda Camelot.
+### Mashups
+- Add other songs to the project and use their stems as layers, such as an a cappella over another
+  track's instrumental.
+- Layers are stretched to the project tempo automatically, and the app suggests a transposition to a
+  compatible key based on the Camelot wheel.
 
-**Intro Hype**
-- Plantillas que ponen el coro en acapella sobre la batería de la intro, con redoble antes de que
-  entre la canción.
+### Hype intro
+- Templates place the chorus a cappella over the intro drums, with a drum roll right before the song comes in.
 
-**Grilla manual**
-- Metrónomo sobre la reproducción para verificar la grilla (también en la vista previa del resultado).
-- Fijar el primer beat de un compás haciendo clic sobre la onda, con ajuste automático al inicio del golpe.
-- BPM exacto a partir de dos downbeats lejanos, BPM manual, mitad / doble, desplazamientos de 2 y 10 ms.
+### Manual beat grid
+- A metronome plays over the song to check the grid, and also over the result preview.
+- Set the first beat of a bar by clicking on the waveform. The position snaps to the start of the hit.
+- Exact BPM from two distant downbeats, manual BPM, half and double tempo, and 2 ms or 10 ms nudges.
 
-**Exportación**
-- MP3 320 kbps, WAV o FLAC, conservando tags y carátula del original.
-- Normalización opcional por sonoridad (LUFS) con limitador de picos.
-- `rekordbox_extended.xml` con grilla (incluidas rampas), hot cues por sección y memory cues por bloque.
-- Procesamiento en lote: aplica una plantilla a muchas canciones y exporta todas.
+### Export
+- MP3 320 kbps, WAV or FLAC, keeping the tags and cover art of the original file.
+- Optional loudness normalization (LUFS) with a peak limiter.
+- `rekordbox_extended.xml` with the beat grid (tempo ramps included), hot cues per section and memory
+  cues per block.
+- Batch processing applies a template to many songs and exports them all.
 
 ---
 
-## Cómo funciona
+## How it works
 
-| Etapa | Herramienta |
+| Stage | Tool |
 |---|---|
-| Decodificación y codificación de audio | ffmpeg (incluido vía `imageio-ffmpeg`) |
-| Separación de stems | [Demucs](https://github.com/facebookresearch/demucs) (`htdemucs`) |
-| Beats y downbeats | [beat_this](https://github.com/CPJKU/beat_this) |
-| Tonalidad y cromagrama | [librosa](https://librosa.org/) (perfiles de Krumhansl-Kessler) |
-| Time-stretch, rampas y pitch-shift | [Rubber Band](https://breakfastquay.com/rubberband/) vía `pylibrb` |
-| Sonoridad (LUFS) | `pyloudnorm` |
-| Servidor | FastAPI + Uvicorn |
-| Interfaz | HTML, CSS y JavaScript sin dependencias ni paso de compilación; audio con Web Audio API |
+| Audio decoding and encoding | ffmpeg (bundled through `imageio-ffmpeg`) |
+| Stem separation | [Demucs](https://github.com/facebookresearch/demucs) (`htdemucs`) |
+| Beats and downbeats | [beat_this](https://github.com/CPJKU/beat_this) |
+| Key and chromagram | [librosa](https://librosa.org/) (Krumhansl-Kessler profiles) |
+| Time-stretching, tempo ramps and pitch shifting | [Rubber Band](https://breakfastquay.com/rubberband/) through `pylibrb` |
+| Loudness (LUFS) | `pyloudnorm` |
+| Server | FastAPI and Uvicorn |
+| Interface | Plain HTML, CSS and JavaScript with no build step, and audio through the Web Audio API |
 
-La grilla se modela como tempo constante: se ajusta por regresión robusta a los beats detectados,
-se corrige cuando el detector alterna entre half-time y tempo normal, y luego se afina midiendo el
-inicio de ~150 golpes del stem de batería. Las rampas de tempo usan Rubber Band en modo tiempo real
-con compensación de latencia calibrada (error medido menor a 3 ms en rampas de 95 a 128 BPM).
+The grid is modeled as a constant tempo. It is fitted to the detected beats with a robust regression,
+corrected when the detector switches between half-time and normal time, and then refined by measuring the
+onset of about 150 hits on the drum stem. Tempo ramps use Rubber Band in real-time mode with calibrated
+latency compensation, with a measured error below 3 ms on ramps from 95 to 128 BPM.
 
 ---
 
-## Requisitos
+## Requirements
 
-- Windows 10 u 11 (en macOS y Linux funciona ejecutando `server.py` directamente, ver más abajo).
+- Windows 10 or 11. On macOS and Linux, run `server.py` directly (see below).
 - Python 3.12.
-- Recomendado: GPU NVIDIA con 4 GB de VRAM o más. Sin GPU funciona, pero la separación de stems
-  tarda varios minutos por canción en lugar de unos 20 segundos.
-- Unos 4 GB de disco para dependencias y modelos, más ~100 MB de caché por canción analizada.
-- Un navegador moderno (Edge, Chrome o Firefox).
+- An NVIDIA GPU with 4 GB of VRAM or more is recommended. Stem separation takes about 20 seconds per song
+  on a GPU and several minutes on a CPU.
+- About 4 GB of disk space for dependencies and models, plus about 100 MB of cache per analyzed song.
+- A modern browser (Edge, Chrome or Firefox).
 
 ---
 
-## Instalación
+## Installation
 
-La aplicación asume que su carpeta está **dentro de tu carpeta de música**: el buscador recorre la
-carpeta padre, y la salida por defecto es `<carpeta de música>/Extended`.
+The app expects its folder to sit **inside your music folder**. The search bar scans the parent folder,
+and exports go to `<music folder>/Extended` by default.
 
 ```
-Música/
-├── XtendoDJ/             <- este repositorio
+Music/
+├── XtendoDJ/             <- this repository
 ├── Reggaeton/
-├── Efectos DJ/           <- se detecta como carpeta de efectos
+├── DJ Effects/           <- detected as an effects folder
 └── ...
 ```
 
 ### Windows
 
-1. Instala [Python 3.12](https://www.python.org/downloads/) (marca la opción "Add python.exe to PATH").
-2. Clona o descarga el repositorio dentro de tu carpeta de música.
-3. Ejecuta `instalar.bat`. Crea un entorno virtual en `.venv` e instala PyTorch (con CUDA si detecta
-   una GPU NVIDIA) y el resto de dependencias.
-4. Ejecuta `iniciar.bat`. Se abre el navegador en `http://127.0.0.1:8765`.
+1. Install [Python 3.12](https://www.python.org/downloads/) and check "Add python.exe to PATH".
+2. Clone or download this repository into your music folder.
+3. Run `instalar.bat`. It creates a virtual environment in `.venv` and installs PyTorch (with CUDA when it
+   finds an NVIDIA GPU) along with the other dependencies.
+4. Run `iniciar.bat`. Your browser opens at `http://127.0.0.1:8765`.
 
-La primera vez que analices una canción se descargan los modelos de Demucs y beat_this (~160 MB).
+The Demucs and beat_this models (about 160 MB) are downloaded the first time you analyze a song.
 
-### Instalación manual (cualquier sistema)
+### Manual installation (any OS)
 
 ```bash
 python3.12 -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 
-# PyTorch con CUDA 12.4 (para CPU o macOS, omite --index-url)
+# PyTorch with CUDA 12.4 (leave out --index-url for CPU or macOS)
 pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cu124
 pip install -r requirements.txt
 
 python server.py
 ```
 
-Opciones de `server.py`:
-- `--no-browser`: no abre el navegador al iniciar.
+The `--no-browser` option starts the server without opening the browser.
 
 ---
 
-## Uso
+## Usage
 
-### Crear una extended
+The interface is in Spanish. Button names appear below as they show in the app, with a translation where it helps.
 
-1. Busca una canción en la barra superior, ábrela desde el disco o arrástrala a la ventana.
-   El primer análisis tarda entre 30 y 50 segundos con GPU; después queda en caché.
-2. Revisa el BPM y la grilla. Si algo no calza, ve a [Ajustar la grilla](#ajustar-la-grilla).
-3. Se aplica la plantilla DJ 32 por defecto: una intro de 32 compases (batería, luego bajo, luego
-   melodía) y la canción completa hasta su final. Cambia la plantilla o edita los bloques:
-   arrastra sobre la onda para seleccionar compases y usa "Añadir selección a" Intro, Canción u Outro.
-   Si quieres outro, usa una plantilla "con outro" o agrega bloques a la sección Outro; al haber outro,
-   el botón "Sugerida" de la canción la corta donde termina la batería para que la outro entre limpia.
-4. Cada bloque tiene un botón de reproducción que lo escucha en loop al tempo del resultado.
-5. "Generar vista previa" para escuchar todo; luego "Exportar".
+### Making an extended version
 
-### Intro Hype
+1. Search for a song in the top bar, open it from disk or drag it into the window.
+   The first analysis takes 30 to 50 seconds on a GPU and is cached after that.
+2. Check the BPM and the grid. If something is off, see [Adjusting the beat grid](#adjusting-the-beat-grid).
+3. The DJ 32 template is applied by default. It builds a 32-bar intro (drums, then bass, then melody)
+   followed by the full song. To change it, pick another template or edit the blocks. Drag over the waveform
+   to select bars and use "Añadir selección a" (add selection to) Intro, Canción (song) or Outro.
+   To add an outro, pick a "con outro" template or add blocks to the Outro section. When an outro exists,
+   the "Sugerida" (suggested) song button ends the song where the drums stop, so the outro comes in clean.
+4. Each block has a play button that loops it at the result tempo.
+5. Click "Generar vista previa" (generate preview) to hear everything, then "Exportar".
 
-Aplica la plantilla **Hype 32** o **Hype 16**. Ponen la batería de la canción con el coro en
-acapella encima (el coro se detecta automáticamente y se marca en la onda). Puedes mover la capa
-del coro en la línea de tiempo o elegir otra parte con "Usar selección".
+### Hype intro
 
-### Mashup
+Apply the **Hype 32** or **Hype 16** template. They play the song's drums with the chorus a cappella on top.
+The chorus is detected automatically and marked on the waveform. You can move the chorus layer on the timeline
+or choose another part with "Usar selección" (use selection).
 
-1. Con un proyecto abierto, busca otra canción y usa "+ Al proyecto" (o arrástrala a la ventana).
-2. Selecciona compases de esa canción y usa **Acapella** o **Capa**. La capa se agrega en la posición
-   del cursor de la línea de tiempo.
-3. La capa se estira al tempo del proyecto y, si hace falta, se transpone a un tono compatible.
-   En "Efectos y tono" puedes elegir otra transposición; las opciones compatibles aparecen marcadas.
+### Mashups
 
-### Transición de tempo
+1. With a project open, search for another song and click "+ Al proyecto" (add to project), or drag it into
+   the window.
+2. Select bars from that song and click **Acapella** or **Capa** (layer). The layer is placed at the timeline cursor.
+3. The layer is stretched to the project tempo and transposed to a compatible key when needed. Under
+   "Efectos y tono" (effects and key) you can choose a different transposition, and the compatible options are marked.
 
-Agrega un bloque a la outro (por ejemplo un loop de batería), abre "Efectos y tono", activa
-"Rampa de tempo hasta" e indica el BPM de destino. Para un edit de transición completo, agrega después
-un bloque de la siguiente canción.
+### Tempo transitions
 
-### Efectos de sonido
+Add a block to the outro (a drum loop, for example), open "Efectos y tono", enable "Rampa de tempo hasta"
+(tempo ramp to) and enter the target BPM. For a full transition edit, add a block from the next song after it.
 
-Haz clic en la línea de tiempo para ubicar el cursor y agrega efectos desde el panel inferior.
-Los efectos que "terminan ahí" (riser, repetición que se frena) se ubican para culminar en el cursor;
-colócalo justo donde entra el drop o la canción.
+### Sound effects
 
-Las carpetas de efectos se detectan automáticamente: cualquier carpeta junto al proyecto cuyo nombre
-contenga "efecto", "fx" o "sample". También pueden definirse en `settings.json` (ver [Configuración](#configuración)).
+Click on the timeline to place the cursor and add effects from the panel at the bottom. Effects set to
+"Termina ahí" (ends there), such as risers and the slow-down repeat, finish at the cursor, so place it right
+where the drop or the song comes in.
 
-### Procesar en lote
+Effect folders are detected automatically. Any folder next to the project whose name contains "efecto", "fx"
+or "sample" is used, and you can also list folders in `settings.json` (see [Configuration](#configuration)).
 
-Botón "Lote": elige una plantilla, busca canciones o una carpeta, agrégalas y presiona "Procesar".
-Las canciones nuevas se analizan primero. Las plantillas propias también funcionan en lote: se definen
-respecto a puntos detectados (loop de intro, loop de outro y coro), así que se adaptan a cada canción.
+### Batch processing
 
-### Ajustar la grilla
+Click "Lote" (batch), choose a template, search for songs or a folder, add them and click "Procesar".
+New songs are analyzed first. Your own templates work in batch mode too, since they are defined relative to
+detected points (intro loop, outro loop and chorus) and adapt to each song.
 
-1. Activa **Clic** y reproduce: suena un clic en cada beat, más agudo en el primero de cada compás.
-2. Si no coincide con los bombos, haz clic en la onda sobre un bombo que sea el primer beat de un
-   compás y presiona **El 1 está aquí**. La posición se ajusta sola al inicio del golpe.
-3. Para un BPM exacto, marca otro primer beat lejano (32 a 64 compases después) y presiona
-   **Otro 1 aquí → BPM exacto**.
-4. También puedes escribir el BPM, usar mitad / doble, desplazar la grilla 2 o 10 ms, mover el primer
-   beat de a un tiempo, o volver a la grilla automática.
+### Adjusting the beat grid
 
-Con Ctrl + rueda del mouse se hace zoom sobre la onda y aparecen líneas en cada beat.
-Ajustar la grilla no borra el arreglo.
+1. Turn on **Clic** and play the song. A click sounds on every beat, with a higher pitch on the first beat of each bar.
+2. If the click does not line up with the kicks, click on the waveform over a kick that is the first beat of
+   a bar and press **El 1 está aquí** ("the 1 is here"). The position snaps to the start of the hit.
+3. For an exact BPM, mark another first beat far away (32 to 64 bars later) and press
+   **Otro 1 aquí → BPM exacto** (another 1 here, exact BPM).
+4. You can also type the BPM, halve or double it, nudge the grid by 2 or 10 ms, move the first beat by one
+   beat, or go back to the automatic grid.
 
-### Atajos de teclado
+Ctrl and the mouse wheel zoom into the waveform and show a line on every beat. Your arrangement is kept when
+you adjust the grid.
 
-| Tecla | Acción |
+### Keyboard shortcuts
+
+| Key | Action |
 |---|---|
-| Espacio | Reproducir / pausar |
-| Ctrl + Z / Ctrl + Y | Deshacer / rehacer |
-| Supr | Eliminar el elemento seleccionado |
-| Shift + clic en la onda | Extender la selección |
-| Ctrl + rueda | Zoom en la onda o en la línea de tiempo |
+| Space | Play / pause |
+| Ctrl + Z / Ctrl + Y | Undo / redo |
+| Delete | Remove the selected item |
+| Shift + click on the waveform | Extend the selection |
+| Ctrl + mouse wheel | Zoom the waveform or the timeline |
 
 ---
 
-## Importar a rekordbox
+## Importing into rekordbox
 
-Con la opción "rekordbox.xml" activa, cada exportación agrega la pista a
-`rekordbox_extended.xml` en la carpeta de salida, con:
-- la grilla (empieza en el primer compás; incluye rampas de tempo),
-- hot cues en el inicio de cada sección,
-- memory cues en el inicio de cada bloque.
+With the "rekordbox.xml" option enabled, every export adds the track to `rekordbox_extended.xml` in the
+output folder. The file includes the beat grid (starting at the first bar, with tempo ramps), a hot cue at
+the start of each section and a memory cue at the start of each block.
 
-Para importarla:
-1. En rekordbox: Preferencias, Avanzado, Base de datos, "rekordbox xml": elige `rekordbox_extended.xml`.
-2. En el panel izquierdo aparece "rekordbox xml", con la playlist "XtendoDJ".
-3. Arrastra las pistas a tu colección o usa "Importar a la colección".
+1. In rekordbox, go to Preferences, Advanced, Database, "rekordbox xml" and select `rekordbox_extended.xml`.
+2. "rekordbox xml" appears in the left panel with the "XtendoDJ" playlist.
+3. Drag the tracks into your collection or use "Import to Collection".
 
 ---
 
-## Configuración
+## Configuration
 
-Se puede crear un archivo `settings.json` junto a `server.py`:
+You can create a `settings.json` file next to `server.py`.
 
 ```json
 {
-  "default_outdir": "D:/Musica/Extended",
+  "default_outdir": "D:/Music/Extended",
   "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"]
 }
 ```
 
-| Archivo o carpeta | Contenido |
+| File or folder | Contents |
 |---|---|
-| `cache/` | Stems y análisis de cada canción. Se puede borrar para liberar espacio. |
-| `templates.json` | Plantillas guardadas por el usuario. |
-| `uploads/` | Copias de los archivos arrastrados a la ventana. |
-| `settings.json` | Configuración opcional (ver arriba). |
+| `cache/` | Stems and analysis for each song. Safe to delete to free up space. |
+| `templates.json` | Templates saved by the user. |
+| `uploads/` | Copies of files dragged into the window. |
+| `settings.json` | Optional configuration (see above). |
 
 ---
 
-## Estructura del proyecto
+## Project structure
 
 ```
-server.py            Servidor FastAPI: API, trabajos en segundo plano y lote
+server.py            FastAPI server with the API, background jobs and batch processing
 engine/
-  audio.py           Decodificación / codificación con ffmpeg, tags
-  store.py           Análisis (Demucs, beat_this), grilla, caché y pistas en memoria
-  music.py           Tonalidad, Camelot, coro y secciones
-  render.py          Render del proyecto: mapa de tempo, bloques, capas, FX, master
-  stretch.py         Time-stretch y rampas con Rubber Band, con caché
-  dsp.py             Limitador, filtros, eco, redoble, efectos generados
-  templates.py       Plantillas incluidas y conversión desde/hacia proyectos
-  rekordbox.py       Escritura del XML de rekordbox
+  audio.py           Decoding and encoding with ffmpeg, tags
+  store.py           Analysis (Demucs, beat_this), beat grid, cache and tracks in memory
+  music.py           Key, Camelot, chorus and sections
+  render.py          Project rendering with the tempo map, blocks, layers, FX and master
+  stretch.py         Time-stretching and tempo ramps with Rubber Band, with caching
+  dsp.py             Limiter, filters, echo, drum rolls and generated effects
+  templates.py       Built-in templates and conversion to and from projects
+  rekordbox.py       rekordbox XML writer
 static/
   index.html, style.css
-  js/                Interfaz (módulos ES): app, línea de tiempo, vista de onda, reproductor
-docs/img/            Capturas del README
-instalar.bat         Instalación en Windows
-iniciar.bat          Inicio en Windows
+  js/                Interface (ES modules) with the app, timeline, waveform view and player
+docs/img/            README screenshots
+instalar.bat         Windows installer
+iniciar.bat          Windows launcher
 ```
 
-El formato de proyecto (el mismo en la interfaz, las plantillas y el servidor) está documentado al
-inicio de `engine/render.py`.
+The project format, shared by the interface, the templates and the server, is documented at the top of
+`engine/render.py`.
 
 ---
 
-## Limitaciones
+## Limitations
 
-- La grilla es de tempo constante. Canciones con tempo variable (batería en vivo, grabaciones antiguas)
-  no calzan en toda su duración.
-- Demucs puede dejar artefactos, por ejemplo restos de voz en la batería; suelen notarse poco en una
-  intro, pero pueden aparecer.
-- Estirar el tempo más de un 10 a 15 % o transponer más de 3 o 4 semitonos se nota artificial,
-  sobre todo en voces.
-- La detección de secciones y de tonalidad es aproximada; la tonalidad puede confundirse con su
-  relativa (por ejemplo La mayor y Fa sostenido menor, que de todos modos son compatibles).
-- Las etiquetas de la interfaz están en español.
-
----
-
-## Uso responsable
-
-Esta herramienta está pensada para preparar material para tus propios sets. Distribuir o publicar
-edits de canciones protegidas por derechos de autor requiere la autorización de sus titulares.
+- The grid uses a constant tempo, so songs with a varying tempo (live drums, older recordings) drift out of
+  sync in some sections.
+- Demucs can leave artifacts, such as vocal bleed in the drum stem. They are usually subtle in an intro.
+- Stretching the tempo by more than 10 to 15 % or transposing by more than 3 or 4 semitones sounds
+  artificial, especially on vocals.
+- Section and key detection are approximate. The key can be confused with its relative (A major and
+  F sharp minor, for example), and those two are compatible for mixing anyway.
+- The user interface is in Spanish.
 
 ---
 
-## Licencia
+## Responsible use
 
-XtendoDJ es software libre bajo la [GNU General Public License v3.0](LICENSE): puedes usarlo,
-estudiarlo, modificarlo y compartirlo; si distribuyes una versión modificada, debe publicarse
-también bajo GPL-3.0 con su código fuente.
+This tool is meant for preparing material for your own sets. Distributing or publishing edits of copyrighted
+songs requires permission from the rights holders.
 
 ---
 
-## Créditos y licencias de terceros
+## License
 
-- [Demucs](https://github.com/facebookresearch/demucs), Meta AI Research. Licencia MIT.
-- [beat_this](https://github.com/CPJKU/beat_this), Institute of Computational Perception, JKU Linz. Licencia MIT.
-- [Rubber Band Library](https://breakfastquay.com/rubberband/), Breakfast Quay. Licencia GPL v2 o posterior.
-- [pylibrb](https://github.com/pawel-glomski/pylibrb), bindings de Python para Rubber Band.
-- [librosa](https://librosa.org/). Licencia ISC.
-- [FFmpeg](https://ffmpeg.org/), distribuido mediante [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg).
-- [FastAPI](https://fastapi.tiangolo.com/) y [Uvicorn](https://www.uvicorn.org/). Licencias MIT y BSD.
-- [pyloudnorm](https://github.com/csteinmetz1/pyloudnorm). Licencia MIT.
+XtendoDJ is free software released under the [GNU General Public License v3.0](LICENSE). You can use,
+study, modify and share it, and any modified version you distribute must also be released under GPL-3.0
+with its source code.
+
+---
+
+## Credits and third-party licenses
+
+- [Demucs](https://github.com/facebookresearch/demucs) by Meta AI Research, MIT license.
+- [beat_this](https://github.com/CPJKU/beat_this) by the Institute of Computational Perception, JKU Linz, MIT license.
+- [Rubber Band Library](https://breakfastquay.com/rubberband/) by Breakfast Quay, GPL v2 or later.
+- [pylibrb](https://github.com/pawel-glomski/pylibrb), Python bindings for Rubber Band.
+- [librosa](https://librosa.org/), ISC license.
+- [FFmpeg](https://ffmpeg.org/), distributed through [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg).
+- [FastAPI](https://fastapi.tiangolo.com/) and [Uvicorn](https://www.uvicorn.org/), MIT and BSD licenses.
+- [pyloudnorm](https://github.com/csteinmetz1/pyloudnorm), MIT license.
