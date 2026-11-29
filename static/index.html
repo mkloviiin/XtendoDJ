@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Extended Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0d12'/%3E%3Cpath d='M5 16h3M10 10v12M14 6v20M18 11v10M22 8v16M26 14v4' stroke='%2322d3ee' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">EXTENDED<b>STUDIO</b></div>
+  <div class="search">
+    <input id="q" placeholder="Buscar en tu música…" autocomplete="off" spellcheck="false">
+    <div id="results" class="results hidden"></div>
+  </div>
+  <label class="btn ghost" for="file">Abrir archivo…</label>
+  <input type="file" id="file" accept="audio/*,.flac,.m4a" hidden>
+  <button class="btn ghost" id="open-batch" title="Procesar varias canciones con una plantilla">Lote…</button>
+</header>
+
+<main>
+  <section id="empty" class="empty">
+    <h1>Crea versiones extended, edits y mashups para tus sets</h1>
+    <p>Busca una canción arriba, ábrela desde tu PC o <b>arrástrala a esta ventana</b>.</p>
+    <ol>
+      <li>La app separa la canción en <span class="c-vocals">voz</span>, <span class="c-drums">batería</span>, <span class="c-bass">bajo</span> y <span class="c-other">otros</span>, y detecta BPM, compases, tono y coro.</li>
+      <li>Armas intro, canción y outro con bloques; agregas capas (acapellas, mashups) y efectos de sonido.</li>
+      <li>Escuchas el resultado y lo exportas con tags, carátula y XML para rekordbox.</li>
+    </ol>
+  </section>
+
+  <section id="progress" class="card hidden">
+    <div class="ptitle"></div>
+    <div class="ptext muted"></div>
+    <div class="pbar"><div></div></div>
+  </section>
+
+  <section id="editor" class="hidden">
+    <!-- canción principal + tempo del resultado -->
+    <div class="card trackinfo">
+      <div class="titles">
+        <h1 id="t-title"></h1>
+        <div id="t-artist" class="muted"></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><label>BPM original</label><div><b id="t-bpm"></b></div></div>
+        <div class="stat"><label>Tono</label><div><b id="t-key"></b></div></div>
+        <div class="stat"><label>Duración</label><b id="t-dur"></b></div>
+        <div class="stat result-bpm"><label>BPM del resultado</label>
+          <div><input type="number" id="proj-bpm" step="0.01" min="50" max="200">
+            <button class="mini" id="bpm-reset" title="Volver al BPM original">Original</button></div></div>
+      </div>
+      <div id="t-warn" class="warn hidden"></div>
+    </div>
+
+    <!-- canciones fuente -->
+    <div class="card">
+      <div class="srctabs" id="src-tabs"></div>
+      <div class="toolbar">
+        <button id="play-src" class="btn">▶ Reproducir</button>
+        <button id="loop-sel" class="btn ghost" title="Repetir la selección">⟲ Loop</button>
+        <button id="metro" class="btn ghost" title="Suena un clic en cada beat mientras reproduces (también en la vista previa). Si no cae justo con los bombos, ajusta la grilla.">🔔 Clic</button>
+        <span class="grow"></span>
+        <label class="muted small">Zoom</label>
+        <input type="range" id="zoom" min="2" max="400" value="14">
+      </div>
+      <div class="gridbar">
+        <span class="glabel">Grilla</span>
+        <span id="grid-state" class="gstate"></span>
+        <label class="small muted">BPM <input type="number" id="grid-bpm" step="0.01" min="50" max="220" title="Escribe el BPM exacto"></label>
+        <button class="mini" id="bpm-half" title="La mitad del tempo">÷2</button>
+        <button class="mini" id="bpm-double" title="El doble del tempo">×2</button>
+        <span class="gsep"></span>
+        <span class="small muted">Mover</span>
+        <button class="mini" data-nudge="-0.01" title="Mover la grilla 10 ms antes">◀◀</button>
+        <button class="mini" data-nudge="-0.002" title="Mover la grilla 2 ms antes">◀</button>
+        <button class="mini" data-nudge="0.002" title="Mover la grilla 2 ms después">▶</button>
+        <button class="mini" data-nudge="0.01" title="Mover la grilla 10 ms después">▶▶</button>
+        <button class="mini" id="shift-l" title="El «1» del compás está un beat antes">◀ 1 beat</button>
+        <button class="mini" id="shift-r" title="El «1» del compás está un beat después">1 beat ▶</button>
+        <span class="gsep"></span>
+        <button class="btn small" id="grid-here" title="Haz clic en la onda justo sobre el bombo que es el «1» de un compás (o presiónalo mientras suena) y la grilla se ancla ahí. Se ajusta solo al inicio exacto del golpe.">📍 El 1 está aquí</button>
+        <button class="btn small" id="grid-second" title="Con el primer «1» ya fijado, haz clic en otro «1» lejos (ej. 32 compases después) y presiona aquí: calcula el BPM exacto entre los dos.">📍 Otro 1 aquí → BPM exacto</button>
+        <button class="btn ghost small" id="grid-auto" title="Volver a la grilla detectada automáticamente">Automática</button>
+      </div>
+      <div id="wave-src"></div>
+      <div class="selbar">
+        <span id="sel-info" class="muted">Arrastra sobre la onda para seleccionar compases · clic en una sección de colores para seleccionarla · Espacio = play</span>
+        <span class="grow"></span>
+        <span class="addsel">
+          <span class="muted small">Añadir selección a:</span>
+          <button class="btn small" data-add="intro">Intro</button>
+          <button class="btn small" data-add="song">Canción</button>
+          <button class="btn small" data-add="outro">Outro</button>
+          <button class="btn small" data-add="layer" title="Se superpone sobre lo que suene (acapella, mashup)">Capa</button>
+          <button class="btn small" data-add="acapella" title="Capa solo con la voz">Acapella</button>
+        </span>
+      </div>
+    </div>
+
+    <!-- arreglo -->
+    <div class="card arrangement">
+      <div class="arr-head">
+        <h2>Arreglo</h2>
+        <span class="tpl">
+          <select id="tpl-select" title="Plantillas"></select>
+          <button class="btn small" id="tpl-apply">Aplicar</button>
+          <button class="btn ghost small" id="tpl-save">Guardar como plantilla…</button>
+          <button class="btn ghost small hidden" id="tpl-del" title="Borrar plantilla">🗑</button>
+        </span>
+        <span class="grow"></span>
+        <button class="mini" id="undo" title="Deshacer (Ctrl+Z)">↶</button>
+        <button class="mini" id="redo" title="Rehacer (Ctrl+Y)">↷</button>
+      </div>
+      <div id="timeline"></div>
+      <div class="toolbar">
+        <button id="render" class="btn primary">Generar vista previa</button>
+        <button id="play-prev" class="btn" disabled>▶ Escuchar</button>
+        <span id="total-info" class="muted"></span>
+        <span id="prev-stale" class="stale hidden">El arreglo cambió · vuelve a generar</span>
+        <span class="grow"></span>
+        <label class="check small"><input type="checkbox" id="normalize"> Normalizar volumen a
+          <input type="number" id="lufs" value="-9" step="0.5" min="-20" max="-4"> LUFS</label>
+      </div>
+
+      <div class="arr">
+        <div class="section" data-sec="intro">
+          <div class="sec-head"><h3><i class="dot intro"></i>Intro</h3><span class="muted small sec-sum"></span></div>
+          <div class="blocks"></div>
+        </div>
+        <div class="section" data-sec="song">
+          <div class="sec-head"><h3><i class="dot song"></i>Canción</h3><span class="muted small sec-sum"></span></div>
+          <div class="songtools">
+            <button class="btn ghost small" id="song-suggested" title="Sin outro: la canción hasta su final. Con outro: hasta donde termina la batería, para que la outro entre limpia">Sugerida</button>
+            <button class="btn ghost small" id="song-full">Completa</button>
+            <button class="btn ghost small" id="song-sections" title="Un bloque por sección: quita, repite o reordena partes">Por secciones</button>
+          </div>
+          <div class="blocks"></div>
+        </div>
+        <div class="section" data-sec="outro">
+          <div class="sec-head"><h3><i class="dot outro"></i>Outro</h3><span class="muted small sec-sum"></span></div>
+          <div class="blocks"></div>
+        </div>
+      </div>
+
+      <div class="arr2">
+        <div class="section" data-sec="layers">
+          <div class="sec-head"><h3><i class="dot layer"></i>Capas</h3><span class="muted small">Suenan encima del arreglo · arrástralas en la línea de tiempo</span></div>
+          <div class="blocks"></div>
+        </div>
+        <div class="section" data-sec="fx">
+          <div class="sec-head"><h3><i class="dot fx"></i>Efectos</h3><span class="muted small">Agrégalos desde el panel de abajo</span></div>
+          <div class="blocks"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- efectos de sonido -->
+    <div class="card fxbrowser">
+      <div class="sec-head">
+        <h2>Efectos de sonido</h2>
+        <span class="muted small">Se agregan en el <span class="c-cursor">cursor</span> de la línea de tiempo (haz clic en ella para moverlo)</span>
+      </div>
+      <div class="fxgen" id="fx-gen"></div>
+      <input id="fx-q" placeholder="Buscar en tu pack de efectos…" spellcheck="false">
+      <div class="fxlist" id="fx-list"></div>
+    </div>
+
+    <!-- exportar -->
+    <div class="card export">
+      <h2>Exportar</h2>
+      <div class="exrow">
+        <label>Formato
+          <select id="ex-format">
+            <option value="mp3">MP3 320 kbps</option>
+            <option value="wav">WAV 16-bit</option>
+            <option value="flac">FLAC 16-bit</option>
+          </select></label>
+        <label class="wide">Carpeta <input id="ex-dir" spellcheck="false"></label>
+        <label>Sufijo <input id="ex-suffix" spellcheck="false"></label>
+        <label class="check"><input type="checkbox" id="ex-xml"> rekordbox.xml (grilla + hot cues)</label>
+        <button id="export" class="btn primary">Exportar</button>
+      </div>
+      <div id="ex-result" class="muted hidden"></div>
+    </div>
+  </section>
+</main>
+
+<!-- procesar en lote -->
+<dialog id="batch">
+  <div class="dlg-head"><h2>Procesar en lote</h2><button class="icon" id="batch-close">✕</button></div>
+  <p class="muted small">Aplica una plantilla a muchas canciones y las exporta todas. Las canciones nuevas se analizan primero (~30–50 s cada una).</p>
+  <div class="exrow">
+    <label>Plantilla <select id="b-tpl"></select></label>
+    <label>Formato <select id="b-format"><option value="mp3">MP3 320</option><option value="wav">WAV</option><option value="flac">FLAC</option></select></label>
+    <label class="check"><input type="checkbox" id="b-xml" checked> rekordbox.xml</label>
+    <label class="check"><input type="checkbox" id="b-norm"> Normalizar a -9 LUFS</label>
+  </div>
+  <div class="bsearch">
+    <input id="b-q" placeholder="Buscar canciones o una carpeta (ej: reggaeton)…" spellcheck="false">
+    <button class="btn small" id="b-addall">Agregar todos</button>
+  </div>
+  <div class="blist" id="b-results"></div>
+  <h3>Canciones a procesar <span id="b-count" class="muted"></span> <button class="mini" id="b-clear">Vaciar</button></h3>
+  <div class="blist" id="b-list"></div>
+  <div class="dlg-foot">
+    <span id="b-status" class="muted"></span>
+    <span class="grow"></span>
+    <button class="btn primary" id="b-start">Procesar</button>
+  </div>
+</dialog>
+
+<div id="drop" class="drop hidden"><div>Suelta la canción aquí</div></div>
+<div id="toast" class="toast hidden"></div>
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Entorno de Python
+.venv/
+__pycache__/
+*.pyc
+
+# Datos locales (stems y análisis por canción, archivos subidos)
+cache/
+uploads/
+
+# Configuración y plantillas personales
+settings.json
+templates.json
+
+# Audio exportado o de prueba
+*.mp3
+*.wav
+*.flac
+*.m4a
+rekordbox_extended.xml

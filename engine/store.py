@@ -1,0 +1,412 @@
+"""Análisis (stems + beats + grilla + tonalidad), caché en disco y pistas en memoria."""
+import hashlib
+import json
+import math
+import threading
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from . import music
+from .audio import SR, decode, read_tags
+from .dsp import STEMS, peaks
+
+CACHE_VERSION = 1
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = ROOT / "cache"
+MAX_TRACKS = 4
+
+_gpu_lock = threading.Lock()
+_models = {}
+
+
+# ---------------------------------------------------------------- modelos
+def _device():
+    import torch
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def _demucs():
+    if "demucs" not in _models:
+        from demucs.pretrained import get_model
+        m = get_model("htdemucs")
+        m.eval()
+        m.to(_device())
+        _models["demucs"] = m
+    return _models["demucs"]
+
+
+def _beat_tracker():
+    if "beats" not in _models:
+        from beat_this.inference import Audio2Beats
+        _models["beats"] = Audio2Beats(checkpoint_path="final0", device=_device(), dbn=False)
+    return _models["beats"]
+
+
+def warmup():
+    """Carga los modelos en la GPU por adelantado."""
+    with _gpu_lock:
+        _demucs()
+        _beat_tracker()
+    import librosa  # noqa: F401  (la primera carga es lenta)
+
+
+def separate(mix, cb=None):
+    import torch
+    import demucs.apply as dapply
+
+    model = _demucs()
+    wav = torch.from_numpy(mix)
+    ref = wav.mean(0)
+    mean, std = ref.mean(), ref.std() + 1e-8
+    x = ((wav - mean) / std)[None]
+
+    class _Prog:  # engancha la barra de progreso interna de demucs
+        def __init__(self, it, **kw):
+            self.it = list(it)
+
+        def __iter__(self):
+            n = max(1, len(self.it))
+            for i, f in enumerate(self.it):
+                if cb:
+                    cb(i / n)
+                yield f
+
+    orig = dapply.tqdm
+    dapply.tqdm = type("T", (), {"tqdm": _Prog})
+    try:
+        with torch.no_grad():
+            out = dapply.apply_model(model, x, device=_device(), shifts=1, split=True,
+                                     overlap=0.25, progress=True)[0]
+    finally:
+        dapply.tqdm = orig
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    out = out * std + mean
+    return {name: out[i].numpy().astype(np.float32) for i, name in enumerate(model.sources)}
+
+
+def detect_beats(mix):
+    mono = mix.mean(axis=0).astype(np.float32)
+    beats, downbeats = _beat_tracker()(mono, SR)
+    return np.asarray(beats, float), np.asarray(downbeats, float)
+
+
+# ---------------------------------------------------------------- grilla
+def fit_grid(beats, downbeats):
+    """Ajusta una grilla de tempo constante (ideal para reggaetón) a los beats detectados."""
+    b = np.asarray(beats, float)
+    if len(b) < 16:
+        raise RuntimeError("No se detectaron suficientes beats en la canción.")
+    d = np.diff(b)
+    p = float(np.median(d))
+    # Si el detector alterna entre half-time y tempo normal, quedarse con el pulso fino.
+    for _ in range(2):
+        if np.mean(np.abs(d - p / 2) < 0.12 * p / 2) > 0.15:
+            p /= 2
+    while 60 / p < 70:  # rango típico DJ (como rekordbox)
+        p /= 2
+    k = np.concatenate([[0.0], np.cumsum(np.round(d / p))])
+    t0 = b[0]
+    mask = np.ones(len(b), bool)
+    res = np.zeros_like(b)
+    for _ in range(5):
+        A = np.stack([np.ones(mask.sum()), k[mask]], 1)
+        (t0, p), *_ = np.linalg.lstsq(A, b[mask], rcond=None)
+        k = np.round((b - t0) / p)
+        res = b - (t0 + k * p)
+        new = np.abs(res) < 0.12 * p
+        if new.sum() < 16:
+            break
+        mask = new
+    residual_ms = float(np.median(np.abs(res[mask])) * 1000)
+    dbs = np.asarray(downbeats, float)
+    if len(dbs):
+        kd = np.round((dbs - t0) / p).astype(int)
+        phase = int(np.bincount(kd % 4, minlength=4).argmax())
+    else:
+        phase = 0
+    return {"beat": float(p), "t0": float(t0), "phase": phase, "residual_ms": residual_ms}
+
+
+def make_grid(base, duration, overrides=None):
+    """Grilla constante. `overrides` = {} (automática), {bpm, downbeat} (manual)
+    o {mult, shift} (formato antiguo)."""
+    o = overrides or {}
+    if "bpm" in o:
+        p = 60.0 / float(o["bpm"])
+        first_db = float(o["downbeat"])
+        mult, shift = 1.0, 0
+    else:
+        mult, shift = o.get("mult", 1.0), o.get("shift", 0)
+        p = base["beat"] / mult
+        first_db = base["t0"] + base["phase"] * base["beat"] + shift * p
+    bar = 4 * p
+    g0 = first_db % bar
+    n_bars = int(math.ceil((duration - g0) / bar))
+    first_bar = -1 if g0 > 0.15 else 0  # compás de anacrusa solo si hay audio real antes del 1er beat
+    return {"bpm": 60.0 / p, "beat": p, "bar": bar, "g0": g0, "n_bars": n_bars,
+            "first_bar": first_bar, "mult": mult, "shift": shift,
+            "manual": "bpm" in o, "anchor": first_db if "bpm" in o else None}
+
+
+def suggest(feat, grid, L=8):
+    off = -grid["first_bar"]
+    n = grid["n_bars"]
+    d, ba = feat["drums"][off:], feat["bass"][off:]
+
+    def best(lo, hi):
+        bs, bst = None, -1e9
+        for s in range(lo - lo % 4, hi - L + 1, 4):
+            if s < 0:
+                continue
+            dd, bb = d[s:s + L], ba[s:s + L]
+            if len(dd) < L:
+                break
+            score = dd.mean() + 0.6 * bb.mean() - 0.8 * dd.std() - 0.4 * bb.std() - 0.001 * s
+            if score > bst:
+                bs, bst = s, score
+        return bs if bs is not None else max(0, min(lo, n - L))
+
+    intro = best(0, n)
+    outro = best(n // 2, n)
+    strong = np.where(d >= 0.45)[0]
+    song_end = int(strong[-1] + 1) if len(strong) else n
+    # La canción empieza en el compás 1; si hay anacrusa, el render la superpone al bloque anterior.
+    return {"intro_loop": {"start": int(intro), "bars": L},
+            "outro_loop": {"start": int(outro), "bars": L},
+            "song_start": 0,
+            "song_end": int(min(n, max(song_end, 4)))}
+
+
+# ---------------------------------------------------------------- pistas
+def track_id(path):
+    p = Path(path).resolve()
+    st = p.stat()
+    return hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{CACHE_VERSION}".encode()).hexdigest()[:16]
+
+
+class Track:
+    """Audio de la canción y sus stems en memoria como int16 (para ahorrar RAM)."""
+
+    def __init__(self, tid, meta, sig, scale, chroma_frames):
+        self.tid, self.meta, self.sig, self.scale = tid, meta, sig, scale
+        self.chroma = chroma_frames
+        self.n = sig["mix"].shape[1]
+        self.refresh()
+
+    @property
+    def dir(self):
+        return CACHE / self.tid
+
+    def get(self, name, a, b):
+        """Audio float32 [2, b-a] de una señal ('mix' o un stem)."""
+        return self.sig[name][:, a:b].astype(np.float32) * self.scale[name]
+
+    def slice(self, stems, s0, n):
+        """Mezcla de stems con ganancias `stems` desde la muestra s0 (silencio fuera de rango)."""
+        out = np.zeros((2, n), np.float32)
+        a, b = max(s0, 0), min(s0 + n, self.n)
+        if b <= a:
+            return out
+        gains = {k: float(stems.get(k, 0)) for k in STEMS}
+        if all(abs(g - 1) < 1e-3 for g in gains.values()):
+            out[:, a - s0:b - s0] = self.get("mix", a, b)
+        else:
+            for k, g in gains.items():
+                if g > 0:
+                    out[:, a - s0:b - s0] += g * self.get(k, a, b)
+        return out
+
+    def bar_features(self):
+        g = self.grid
+        bar_s = g["bar"] * SR
+        db = {k: [] for k in self.sig}
+        for i in range(g["first_bar"], g["n_bars"]):
+            a = max(0, int(round(g["g0"] * SR + i * bar_s)))
+            b = min(self.n, int(round(g["g0"] * SR + (i + 1) * bar_s)))
+            for k in self.sig:
+                if b - a < 100:
+                    db[k].append(-120.0)
+                else:
+                    seg = self.get(k, a, b)
+                    db[k].append(10 * np.log10(np.mean(seg * seg) + 1e-12))
+        ref = float(np.percentile(db["mix"], 95))
+        return {k: np.clip((np.array(v) - ref + 30) / 30, 0, 1) for k, v in db.items()}
+
+    def refine(self, base):
+        """Afina la grilla automática al inicio real de los golpes: el detector trabaja a 20 ms
+        por cuadro, así que la grilla puede quedar algunos ms corrida respecto del bombo."""
+        p, t0 = base["beat"], base["t0"]
+        k0 = int(np.ceil((0.5 - t0) / p))
+        k1 = int((self.meta["duration"] - 0.5 - t0) / p)
+        ks = np.unique(np.linspace(k0, k1, min(160, max(0, k1 - k0))).astype(int))
+        pts = []
+        for k in ks:
+            t = t0 + k * p
+            s = self.snap_onset(t, win=0.03)
+            if abs(s - t) < 0.028:
+                pts.append((k, s))
+        if len(pts) < 24:
+            return base
+        k, s = np.array(pts, float).T
+        mask = np.ones(len(k), bool)
+        for _ in range(4):  # ajuste robusto: descarta golpes que no son el beat
+            A = np.stack([np.ones(mask.sum()), k[mask]], 1)
+            (a, b), *_ = np.linalg.lstsq(A, s[mask], rcond=None)
+            res = s - (a + b * k)
+            mad = np.median(np.abs(res[mask])) + 1e-4
+            mask = np.abs(res) < max(0.004, 3 * mad)
+            if mask.sum() < 16:
+                return base
+        if abs(b / p - 1) > 0.002:      # el tempo no debería cambiar casi nada
+            b = p
+            a = float(np.median(s[mask] - k[mask] * p))
+        return {**base, "beat": float(b), "t0": float(a),
+                "refined_ms": float((a - t0) * 1000), "refine_hits": int(mask.sum())}
+
+    def refresh(self):
+        self.base = self.refine(fit_grid(self.meta["beats"], self.meta["downbeats"]))
+        self.grid = make_grid(self.base, self.meta["duration"], self.meta.get("overrides"))
+        self.features = self.bar_features()
+        self.suggest = suggest(self.features, self.grid)
+        g = self.grid
+        bc = music.bar_chroma(self.chroma, g, g["first_bar"], g["n_bars"])
+        self.suggest["hook"] = music.find_hook(self.features, bc, g)
+        self.sections = music.sections(self.features, bc, g, self.suggest["hook"])
+
+    def set_overrides(self, overrides):
+        self.meta["overrides"] = overrides
+        (self.dir / "meta.json").write_text(json.dumps(self.meta, indent=1), encoding="utf-8")
+        self.refresh()
+
+    def manual(self):
+        """(bpm, tiempo de un downbeat) de la grilla actual."""
+        o = self.meta.get("overrides") or {}
+        if "bpm" in o:
+            return float(o["bpm"]), float(o["downbeat"])
+        return self.grid["bpm"], self.grid["g0"]
+
+    def set_manual(self, bpm, downbeat):
+        self.set_overrides({"bpm": float(bpm), "downbeat": float(downbeat)})
+
+    def snap_onset(self, t, win=0.07):
+        """Inicio exacto del golpe (bombo) más marcado cerca de `t` (±win s)."""
+        a, b = max(0, int((t - win) * SR)), min(self.n, int((t + win) * SR))
+        if b - a < 256:
+            return t
+        x = np.abs(self.get("drums", a, b)).max(axis=0)
+        if x.max() < 1e-3:
+            x = np.abs(self.get("mix", a, b)).max(axis=0)
+        hop = 32
+        env = x[: len(x) // hop * hop].reshape(-1, hop).max(axis=1)
+        env = np.convolve(env, np.ones(3) / 3, mode="same")
+        i = int(np.argmax(np.diff(env)))
+        return (a + i * hop) / SR
+
+    def info(self):
+        return {"tid": self.tid, "title": self.meta["tags"]["title"], "artist": self.meta["tags"]["artist"],
+                "filename": Path(self.meta["path"]).name, "path": self.meta["path"],
+                "duration": self.meta["duration"], "grid": self.grid, "suggest": self.suggest,
+                "sections": self.sections, "key": self.meta.get("key"),
+                "residual_ms": self.base["residual_ms"]}
+
+
+_tracks = OrderedDict()
+_tracks_lock = threading.Lock()
+
+
+def _write_scaled(path, x):
+    scale = max(1.0, float(np.abs(x).max()))
+    sf.write(str(path), (x / scale).T, SR, subtype="PCM_16", compression_level=0.0)
+    return scale
+
+
+def _harmonic(stems):
+    return (stems["other"] + stems["bass"] + 0.5 * stems["vocals"]).mean(axis=0)
+
+
+def analyze(path, cb=lambda p, m: None):
+    path = Path(path)
+    if not path.exists():
+        raise RuntimeError("El archivo no existe.")
+    tid = track_id(path)
+    d = CACHE / tid
+    if (d / "meta.json").exists():
+        cb(1.0, "Listo (desde caché)")
+        return tid
+    d.mkdir(parents=True, exist_ok=True)
+
+    cb(0.02, "Decodificando audio…")
+    mix = decode(path)
+    with _gpu_lock:
+        cb(0.05, "Separando stems (voz, batería, bajo, otros)…")
+        stems = separate(mix, lambda f: cb(0.05 + 0.7 * f, "Separando stems (voz, batería, bajo, otros)…"))
+        cb(0.76, "Detectando beats y compases…")
+        beats, downbeats = detect_beats(mix)
+    cb(0.82, "Detectando tonalidad…")
+    ch = music.chroma(_harmonic(stems))
+    key = music.detect_key(ch)
+    cb(0.88, "Guardando…")
+    base = fit_grid(beats, downbeats)
+    with ThreadPoolExecutor(5) as ex:
+        futs = {k: ex.submit(_write_scaled, d / f"{k}.flac", v) for k, v in stems.items()}
+        ex.submit(sf.write, str(d / "mix.flac"), np.clip(mix, -1, 1).T, SR,
+                  subtype="PCM_16", compression_level=0.0).result()
+        scales = {k: f.result() for k, f in futs.items()}
+    np.save(d / "chroma.npy", ch.astype(np.float16))
+    pk = {"mix": peaks(mix).tolist(), **{k: peaks(v).tolist() for k, v in stems.items()}}
+    (d / "peaks.json").write_text(json.dumps(pk), encoding="utf-8")
+    meta = {"version": CACHE_VERSION, "path": str(path.resolve()), "duration": mix.shape[1] / SR,
+            "tags": read_tags(path), "beats": beats.tolist(), "downbeats": downbeats.tolist(),
+            "base_grid": base, "stem_scale": scales, "key": key, "overrides": {}}
+    (d / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    cb(0.97, "Cargando…")
+    get(tid)
+    cb(1.0, "Listo")
+    return tid
+
+
+def _trim():
+    while len(_tracks) > MAX_TRACKS:
+        _tracks.popitem(last=False)
+
+
+def _read16(path):
+    return np.ascontiguousarray(sf.read(str(path), dtype="int16")[0].T)
+
+
+def get(tid):
+    with _tracks_lock:
+        if tid in _tracks:
+            _tracks.move_to_end(tid)
+            return _tracks[tid]
+    d = CACHE / tid
+    if not (d / "meta.json").exists():
+        raise KeyError(tid)
+    meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
+    names = ["mix", *STEMS]
+    with ThreadPoolExecutor(5) as ex:
+        sig = dict(zip(names, ex.map(lambda k: _read16(d / f"{k}.flac"), names)))
+    scale = {k: (meta["stem_scale"][k] if k != "mix" else 1.0) / 32768.0 for k in names}
+    # Cachés antiguas: completar cromagrama y tonalidad
+    if not (d / "chroma.npy").exists() or "key" not in meta:
+        stems = {k: sig[k].astype(np.float32) * scale[k] for k in STEMS}
+        ch = music.chroma(_harmonic(stems))
+        np.save(d / "chroma.npy", ch.astype(np.float16))
+        meta["key"] = music.detect_key(ch)
+        (d / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+        del stems
+    ch = np.load(d / "chroma.npy").astype(np.float32)
+    t = Track(tid, meta, sig, scale, ch)
+    with _tracks_lock:
+        _tracks[tid] = t
+        _trim()
+    return t
+
+
+def peaks_of(tid):
+    return json.loads((CACHE / tid / "peaks.json").read_text(encoding="utf-8"))

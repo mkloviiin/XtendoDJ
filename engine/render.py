@@ -1,0 +1,323 @@
+"""Render de proyectos.
+
+Proyecto (mismo formato en la interfaz, plantillas y servidor):
+{
+  bpm: 95.0,                          # tempo del resultado al inicio
+  intro|song|outro: [bloque, ...],    # secuencia principal, en ese orden
+  layers: [capa, ...],                # bloques superpuestos (acapella, mashup, hype)
+  fx: [efecto, ...],                  # samples o efectos generados
+  master: {normalize: bool, lufs: -9}
+}
+bloque = {tid, start, bars, repeat, stems{vocals,drums,bass,other}, gain_db, semis,
+          fade: none|in|out, filter: none|lp_open|lp_close|hp_open|hp_close,
+          end: none|roll1|roll2|roll4|stutter|silence|echo, tempo_to: BPM|None, label}
+capa   = bloque + {sec: intro|song|outro, at: compás (float) dentro de esa sección}
+efecto = {kind: sample|riser|downlifter|impact|subdrop, path, name, sec, at, bars, gain_db, align}
+"""
+import threading
+from collections import OrderedDict
+
+import numpy as np
+
+from . import dsp, store, stretch
+from .audio import SR, decode
+
+XFADE = 256
+H = XFADE // 2
+PRE_MAX_BEATS = 16   # espacio previo máximo para efectos antes del compás 1
+ROLES = ("intro", "song", "outro")
+ROLE_NAMES = {"intro": "Intro", "song": "Canción", "outro": "Outro"}
+_UP = np.linspace(0, 1, XFADE, dtype=np.float32)
+_DOWN = _UP[::-1].copy()
+
+
+class TempoMap:
+    """Tiempo de cada beat de salida. Las rampas cambian el BPM beat a beat."""
+
+    def __init__(self, bpm0, main):
+        bpms, T = [], float(bpm0)
+        for b in main:
+            B = int(b["bars"]) * int(b["repeat"]) * 4
+            Te = float(b.get("tempo_to") or T)
+            bpms += [T + (Te - T) * k / B for k in range(B)]
+            T = Te
+        self.main_beats = len(bpms)
+        self.bpm = np.array(bpms + [T] * 512)
+        self.t = np.concatenate([[0.0], np.cumsum(60.0 / self.bpm)])
+        self._idx = np.arange(len(self.t))
+
+    def time(self, beat):
+        return np.interp(beat, self._idx, self.t)
+
+    def sample(self, beat):
+        return self.time(beat) * SR
+
+    def events(self):
+        """[(tiempo, bpm, beat_en_compás)] para la grilla de rekordbox."""
+        ev, prev = [], None
+        for i in range(self.main_beats):
+            if prev is None or abs(self.bpm[i] - prev) > 1e-6:
+                ev.append((float(self.t[i]), float(self.bpm[i]), i % 4 + 1))
+                prev = self.bpm[i]
+        return ev
+
+
+def flatten(project):
+    return [{**b, "role": r} for r in ROLES for b in project.get(r, [])]
+
+
+def section_starts(project):
+    """Beat de salida donde empieza cada sección."""
+    starts, pos = {}, 0
+    for r in ROLES:
+        starts[r] = pos
+        pos += sum(int(b["bars"]) * int(b["repeat"]) * 4 for b in project.get(r, []))
+    return starts
+
+
+def _is_vocal_only(stems):
+    return stems.get("vocals", 0) > 0 and all(stems.get(k, 0) == 0 for k in ("drums", "bass", "other"))
+
+
+def _render_source(track, stems, start_bar, nbars, out_beat0, tm, semis, quality, pre, post):
+    """Compases [start_bar, start_bar+nbars) de la pista ubicados desde el beat de salida `out_beat0`.
+    Devuelve (audio que cubre [O0-pre, O1+post], O0)."""
+    g = track.grid
+    nb = nbars * 4
+    S = (g["g0"] + start_bar * g["bar"] + np.arange(nb + 1) * g["beat"]) * SR
+    O = tm.sample(out_beat0 + np.arange(nb + 1))
+    O0, O1 = int(round(O[0])), int(round(O[-1]))
+    n_out = (O1 - O0) + pre + post
+    r = np.diff(O) / np.diff(S)
+    if abs(semis) < 1e-6 and np.all(np.abs(r - 1) < 2e-4):
+        return track.slice(stems, int(round(S[0])) - pre, n_out), O0  # sin estirar: copia exacta
+    r0, r1 = r[0], r[-1]
+    Ma, Mb = int(pre / r0) + 4096, int(post / r1) + 4096
+    Sx = np.concatenate([[S[0] - Ma], S, [S[-1] + Mb]])
+    Ox = np.concatenate([[O[0] - Ma * r0], O, [O[-1] + Mb * r1]])
+    s_start = int(round(Sx[0]))
+    n_in = int(round(Sx[-1])) - s_start
+    key = (track.tid, tuple(sorted(stems.items())), s_start, n_in)
+    y = stretch.stretch_cached(key, lambda: track.slice(stems, s_start, n_in),
+                               Sx - s_start, Ox - Ox[0], semis, _is_vocal_only(stems), quality)
+    i0 = int(round((O0 - pre) - Ox[0]))
+    seg = y[:, max(0, i0):i0 + n_out]
+    if seg.shape[1] < n_out:
+        seg = np.pad(seg, ((0, 0), (0, n_out - seg.shape[1])))
+    return seg, O0
+
+
+def _render_block(b, out_beat0, tm, quality, at_output_start):
+    """Renderiza un bloque/capa completo (todas sus repeticiones) con sus efectos.
+    Devuelve (buf, offset_absoluto, [piezas extra])."""
+    track = store.get(b["tid"])
+    bars, reps = int(b["bars"]), int(b["repeat"])
+    total_beats = bars * reps * 4
+    Ostart = int(round(tm.sample(out_beat0)))
+    Oend = int(round(tm.sample(out_beat0 + total_beats)))
+    core = Oend - Ostart
+    pre = 0 if at_output_start else H
+    off = Ostart - pre
+    buf = np.zeros((2, core + pre + H), np.float32)
+    semis = float(b.get("semis") or 0)
+
+    for r in range(reps):
+        ob = out_beat0 + r * bars * 4
+        p = 0 if (at_output_start and r == 0) else H
+        seg, O0 = _render_source(track, b["stems"], int(b["start"]), bars, ob, tm, semis, quality, p, H)
+        if p and seg.shape[1] >= XFADE:
+            seg[:, :XFADE] *= _UP
+        if seg.shape[1] >= XFADE:
+            seg[:, -XFADE:] *= _DOWN
+        a = (O0 - p) - off
+        a0, a1 = max(0, a), min(buf.shape[1], a + seg.shape[1])
+        if a1 > a0:
+            buf[:, a0:a1] += seg[:, a0 - a:a1 - a]
+
+    extra = []
+    beat_len = core / total_beats
+
+    def beat_pos(k):  # posición en buf del beat k (relativo al bloque)
+        return pre + int(round(tm.sample(out_beat0 + k))) - Ostart
+
+    end = b.get("end") or "none"
+    if end in ("roll1", "roll2", "roll4"):
+        L = min({"roll1": 1, "roll2": 2, "roll4": 4}[end], bars * reps) * 4
+        r0, r1 = beat_pos(total_beats - L), pre + core
+        buf[:, r0:r1] = dsp.roll(buf[:, r0:r1].copy(), beat_len)
+    elif end == "stutter":
+        r0, r1 = beat_pos(total_beats - 1), pre + core
+        buf[:, r0:r1] = dsp.stutter(buf[:, r0:r1].copy(), beat_len)
+    elif end == "silence":
+        r0 = beat_pos(total_beats - 1)
+        k = min(256, r0)
+        buf[:, r0 - k:r0] *= np.linspace(1, 0, k, dtype=np.float32)
+        buf[:, r0:] = 0
+    elif end == "echo":
+        r0 = beat_pos(total_beats - 1)
+        src = buf[:, r0:pre + core].copy()
+        tail = dsp.echo_tail(src, beat_len, int(beat_len * 10))
+        extra.append((off + r0, tail))
+
+    t = np.clip((np.arange(buf.shape[1]) - pre) / max(1, core), 0, 1).astype(np.float32)
+    flt = b.get("filter") or "none"
+    if flt != "none":
+        buf = dsp.apply_filter(buf, flt, curve=t)
+    fade = b.get("fade") or "none"
+    if fade == "in":
+        buf *= t ** 2
+    elif fade == "out":
+        buf *= (1 - t) ** 2
+    g = float(b.get("gain_db") or 0)
+    if g:
+        buf *= 10 ** (g / 20)
+    return buf, off, extra
+
+
+# ---------------------------------------------------------------- FX
+_samples = OrderedDict()
+_samples_lock = threading.Lock()
+
+
+def load_sample(path):
+    with _samples_lock:
+        if path in _samples:
+            _samples.move_to_end(path)
+            return _samples[path]
+    x = decode(path, allow_short=True)
+    with _samples_lock:
+        _samples[path] = x
+        while len(_samples) > 64:
+            _samples.popitem(last=False)
+    return x
+
+
+def repeat_hit(f, beat_len):
+    """Sonido que se repite: un trozo de 1 beat de una canción, o un sample del pack."""
+    if f.get("src") == "sample":
+        return load_sample(f["path"])[:, :int(beat_len)].copy()
+    t = store.get(f["tid"])
+    g = t.grid
+    s0 = int(round((g["g0"] + float(f.get("bar") or 0) * g["bar"]) * SR))
+    stems = f.get("stems") or {k: 1 for k in dsp.STEMS}
+    return t.slice(stems, s0, int(round(g["beat"] * SR)))
+
+
+def _render_fx(f, starts, tm):
+    beat = starts[f.get("sec", "intro")] + float(f.get("at", 0)) * 4
+    pos = int(round(tm.sample(beat)))
+    kind = f["kind"]
+    if kind == "sample":
+        x = load_sample(f["path"]).copy()
+        align = f.get("align") or "start"
+    elif kind == "repeat":
+        align = f.get("align") or "end"
+        nb = float(f.get("bars") or 2) * 4
+        a_beat = beat - nb if align == "end" else beat
+        e_beat = a_beat + nb
+        bpm_end = tm.bpm[int(np.clip(np.floor(e_beat) - 1, 0, len(tm.bpm) - 1))] if e_beat > 0 else tm.bpm[0]
+        beat_len = 60.0 / bpm_end * SR
+        span = (tm.time(e_beat) - tm.time(a_beat)) * SR if a_beat >= 0 else nb * 60.0 / tm.bpm[0] * SR
+        x = dsp.gen_repeat(repeat_hit(f, beat_len), beat_len, span, f.get("direction") or "slow")
+        pos = int(round(e_beat * 60.0 / tm.bpm[0] * SR)) if e_beat <= 0 else int(round(tm.sample(e_beat)))
+        pos -= x.shape[1]
+        align = "start"
+    else:
+        _, gen, default_align = dsp.GENERATED[kind]
+        align = f.get("align") or default_align
+        nb = float(f.get("bars") or (2 if kind in ("riser", "downlifter") else 1)) * 4
+        if align == "end":
+            n = pos - int(round(tm.sample(beat - nb)))
+        else:
+            n = int(round(tm.sample(beat + nb))) - pos
+        x = gen(max(256, n))
+    if align == "end":
+        pos -= x.shape[1]
+    g = float(f.get("gain_db") or 0)
+    if g:
+        x *= 10 ** (g / 20)
+    return pos, x
+
+
+# ---------------------------------------------------------------- render
+def render(project, quality="fast", loop=False):
+    main = flatten(project)
+    if not main:
+        raise ValueError("El arreglo está vacío.")
+    tm = TempoMap(project["bpm"], main)
+    starts = section_starts(project)
+    main_end = int(round(tm.sample(tm.main_beats)))
+    pieces, markers, pos = [], [], 0
+
+    for i, b in enumerate(main):
+        nb = int(b["bars"]) * int(b["repeat"]) * 4
+        buf, off, extra = _render_block(b, pos, tm, quality, at_output_start=(pos == 0))
+        pieces += [(off, buf), *extra]
+        # Anacrusa: si la canción arranca en el compás 1 y hay audio antes del primer beat
+        # (un "yeah", una entrada de voz), suena encima del final del bloque anterior.
+        t = store.get(b["tid"])
+        if (b["role"] == "song" and int(b["start"]) == 0 and pos >= 4 and b.get("pickup", True)
+                and t.grid["first_bar"] == -1):
+            seg, O0 = _render_source(t, b["stems"], -1, 1, pos - 4, tm, float(b.get("semis") or 0), quality, 0, 0)
+            k = min(H, seg.shape[1])
+            if k:
+                seg[:, -k:] *= np.linspace(1, 0, k, dtype=np.float32)
+            g = float(b.get("gain_db") or 0)
+            pieces.append((O0, seg * (10 ** (g / 20)) if g else seg))
+        markers.append({"lane": "main", "index": i, "role": b["role"], "time": float(tm.time(pos)),
+                        "end": float(tm.time(pos + nb)), "label": b.get("label") or ROLE_NAMES[b["role"]]})
+        pos += nb
+
+    for j, L in enumerate(project.get("layers", [])):
+        beat = starts[L.get("sec", "intro")] + float(L.get("at", 0)) * 4
+        nb = int(L["bars"]) * int(L["repeat"]) * 4
+        buf, off, extra = _render_block(L, beat, tm, quality, at_output_start=(beat <= 0))
+        pieces += [(off, buf), *extra]
+        markers.append({"lane": "layer", "index": j, "time": float(tm.time(beat)), "end": float(tm.time(beat + nb))})
+
+    fx_offs = []
+    for k, f in enumerate(project.get("fx", [])):
+        off, x = _render_fx(f, starts, tm)
+        pieces.append((off, x))
+        fx_offs.append(off)
+        markers.append({"lane": "fx", "index": k, "time": off / SR, "end": (off + x.shape[1]) / SR})
+
+    # Espacio previo: efectos que terminan en el compás 1 (p. ej. la repetición que se frena)
+    # suenan antes del inicio; se agrega ese tiempo al comienzo (máx. 4 compases).
+    pre = 0
+    if fx_offs and not loop:
+        pre = int(min(PRE_MAX_BEATS * 60 / tm.bpm[0] * SR, max(0, -min(fx_offs))))
+    if pre:
+        pieces = [(o + pre, a) for o, a in pieces]
+        for m in markers:
+            m["time"] += pre / SR
+            m["end"] += pre / SR
+    main_end += pre
+
+    if loop:
+        total = main_end
+    else:
+        cap = main_end + int(round(16 * 60 / tm.bpm[tm.main_beats] * SR))  # hasta 4 compases de cola
+        total = min(cap, max([main_end] + [o + a.shape[1] for o, a in pieces]))
+    out = np.zeros((2, total), np.float32)
+    for o, a in pieces:
+        a0, a1 = max(0, o), min(total, o + a.shape[1])
+        if a1 > a0:
+            out[:, a0:a1] += a[:, a0 - o:a1 - o]
+
+    master = project.get("master") or {}
+    lufs_in = None
+    if master.get("normalize") and not loop:
+        lufs_in = dsp.loudness(out)
+        if np.isfinite(lufs_in):
+            gdb = float(np.clip(float(master.get("lufs", -9)) - lufs_in, -12, 8))
+            out *= 10 ** (gdb / 20)
+    out = dsp.limit(out)
+    if not loop:
+        k = min(441, total)
+        out[:, total - k:] *= np.linspace(1, 0, k, dtype=np.float32)
+    ps = pre / SR
+    info = {"duration": total / SR, "markers": markers, "main_end": main_end / SR, "pre": ps,
+            "beats": (tm.t[:tm.main_beats + 1] + ps).tolist(),
+            "tempo": [(t + ps, b, k) for t, b, k in tm.events()], "lufs_in": lufs_in}
+    return out, info
