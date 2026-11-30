@@ -4,7 +4,7 @@ import { SECTION_COLOR, snapStep } from './util.js';
 export class WaveView {
   constructor(el, opts) {
     this.el = el;
-    this.o = Object.assign({ lanes: [], mixH: 84, laneH: 22, ruler: 22, secH: 16, selectable: false }, opts);
+    this.o = Object.assign({ lanes: [], mixH: 104, laneH: 40, ruler: 22, secH: 18, labelW: 86, selectable: false }, opts);
     el.classList.add('wave');
     this.canvas = document.createElement('canvas');
     this.scroller = document.createElement('div'); this.scroller.className = 'scroller';
@@ -91,24 +91,24 @@ export class WaveView {
   draw() {
     const c = this.canvas.getContext('2d'), dpr = devicePixelRatio || 1, o = this.o, W = this.w, H = this.H;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = '#0d1117'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#0d0d0f'; c.fillRect(0, 0, W, H);
     if (!this.data) return;
     const d = this.data, top = o.ruler, secTop = o.ruler, waveTop = o.ruler + o.secH;
-    c.fillStyle = '#0a0d12'; c.fillRect(0, 0, W, top);
+    c.fillStyle = '#0a0a0b'; c.fillRect(0, 0, W, top);
 
-    // secciones detectadas
-    c.font = '600 10px system-ui'; c.textBaseline = 'middle';
+    // secciones detectadas: franjas sólidas con el nombre en mayúsculas condensadas
+    c.font = '600 11px "Barlow Condensed", system-ui'; c.textBaseline = 'middle';
     for (const s of d.sections || []) {
       const x0 = this.tToX(this.barT(s.start)), x1 = this.tToX(this.barT(s.end));
       if (x1 < 0 || x0 > W) continue;
-      const col = SECTION_COLOR[s.label] || '#8b98a8';
-      c.fillStyle = col + '30'; c.fillRect(x0 + 1, secTop + 1, x1 - x0 - 2, o.secH - 2);
-      c.fillStyle = col;
-      if (x1 - x0 > 30) c.fillText(s.label, Math.max(x0 + 4, 4), secTop + o.secH / 2);
+      const col = SECTION_COLOR[s.label] || '#6b6b74';
+      c.fillStyle = col + 'cc'; c.fillRect(x0 + 1, secTop + 1, x1 - x0 - 2, o.secH - 2);
+      c.fillStyle = '#0a0a0b';
+      if (x1 - x0 > 34) c.fillText(s.label.toUpperCase(), Math.max(x0 + 6, 6), secTop + o.secH / 2 + 1);
     }
-    if (d.hook) {
-      const x = this.tToX(this.barT(d.hook.start));
-      if (x > -10 && x < W) { c.fillStyle = '#fde047'; c.fillText('★', x - 4, secTop + o.secH / 2); }
+    if (d.hook) {   // el coro sugerido: un rombo en la franja de secciones
+      const x = this.tToX(this.barT(d.hook.start)), yc = secTop + o.secH / 2;
+      if (x > -10 && x < W) { c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(x, yc - 5); c.lineTo(x + 5, yc); c.lineTo(x, yc + 5); c.lineTo(x - 5, yc); c.fill(); }
     }
     // regiones usadas por bloques
     for (const m of this.marks) {
@@ -123,18 +123,18 @@ export class WaveView {
       let step = 1; while (barPx * step < 5) step *= 2;
       let lab = 1; while (barPx * lab < 34) lab *= 2;
       const n0 = Math.floor((this.xToT(0) - g.g0) / g.bar) - 1, n1 = Math.ceil((this.xToT(W) - g.g0) / g.bar) + 1;
-      c.font = '10px system-ui'; c.textBaseline = 'top';
+      c.font = '10px "JetBrains Mono", ui-monospace, monospace'; c.textBaseline = 'top';
       for (let n = Math.max(n0, g.first_bar); n <= Math.min(n1, g.n_bars); n++) {
         const major = n % 16 === 0, mid = n % 4 === 0;
         if (n % step && !mid) continue;
         const x = Math.round(this.tToX(this.barT(n))) + 0.5;
-        c.strokeStyle = major ? '#ffffff45' : mid ? '#ffffff22' : '#ffffff0e';
+        c.strokeStyle = major ? '#ffffff40' : mid ? '#ffffff20' : '#ffffff0c';
         c.beginPath(); c.moveTo(x, top - (mid ? 8 : 4)); c.lineTo(x, top); c.moveTo(x, waveTop); c.lineTo(x, H); c.stroke();
-        if (n % lab === 0) { c.fillStyle = major ? '#c9d1d9' : '#6e7b8b'; c.fillText(String(n + 1), x + 3, 3); }
+        if (n % lab === 0) { c.fillStyle = major ? '#d6d6da' : '#8f8f98'; c.fillText(String(n + 1), x + 3, 4); }
       }
       // líneas de cada beat (con zoom), para ver si los golpes calzan con la grilla
       if (g.beat * this.pps >= 10) {
-        c.strokeStyle = '#22d3ee66';
+        c.strokeStyle = '#ff6a1366';
         c.beginPath();
         for (let n = Math.max(n0, g.first_bar); n <= Math.min(n1, g.n_bars); n++) {
           for (let k = 1; k < 4; k++) {
@@ -147,7 +147,7 @@ export class WaveView {
       if (g.manual && g.anchor != null) {  // el «1» fijado a mano
         const x = this.tToX(g.anchor);
         if (x > -10 && x < W + 10) {
-          c.fillStyle = '#fbbf24'; c.fillRect(Math.round(x), waveTop, 1, H - waveTop);
+          c.fillStyle = '#ff6a13'; c.fillRect(Math.round(x), waveTop, 1, H - waveTop);
           c.beginPath(); c.moveTo(x - 5, top - 9); c.lineTo(x + 5, top - 9); c.lineTo(x, top - 1); c.fill();
         }
       }
@@ -155,24 +155,49 @@ export class WaveView {
     // selección
     if (this.sel && d.grid) {
       const x0 = this.tToX(this.barT(this.sel.a)), x1 = this.tToX(this.barT(this.sel.b));
-      c.fillStyle = '#22d3ee1f'; c.fillRect(x0, waveTop, x1 - x0, H - waveTop);
-      c.strokeStyle = '#22d3eeaa'; c.strokeRect(x0 + .5, waveTop + .5, x1 - x0 - 1, H - waveTop - 1);
+      c.fillStyle = '#ff6a131c'; c.fillRect(x0, waveTop, x1 - x0, H - waveTop);
+      c.strokeStyle = '#ff6a13aa'; c.strokeRect(x0 + .5, waveTop + .5, x1 - x0 - 1, H - waveTop - 1);
     }
-    // ondas
+    // onda de la canción por frecuencias (graves, medios, agudos) y una franja por stem
     let y = waveTop + 2;
-    this.wave(c, d.peaks.mix, y, o.mixH, '#a9b8cc', true); y += o.mixH + 2;
+    if (d.peaks.lo) this.bands(c, d.peaks, y, o.mixH);
+    else this.wave(c, d.peaks.mix, y, o.mixH, '#a5a5ad', true);
+    y += o.mixH + 2;
+    c.font = '600 12px "Barlow Condensed", system-ui'; c.textBaseline = 'middle';
     for (const [k, label, col] of o.lanes) {
-      c.fillStyle = '#ffffff05'; c.fillRect(0, y, W, o.laneH);
-      this.wave(c, d.peaks[k], y, o.laneH, col, false);
-      c.font = '600 10px system-ui'; c.textBaseline = 'top';
-      c.fillStyle = '#0d1117cc'; c.fillRect(2, y + 2, c.measureText(label).width + 6, 13);
-      c.fillStyle = col; c.fillText(label, 5, y + 3);
+      c.fillStyle = '#1c1c20'; c.fillRect(0, y - 1, W, 1);
+      this.wave(c, d.peaks[k], y + 3, o.laneH - 6, col, true);
+      // etiqueta del stem: chica, arriba a la izquierda, para tapar lo menos posible de la onda
+      const lab = label.toUpperCase(), lw = c.measureText(lab).width + 18;
+      c.fillStyle = '#0d0d0fd8'; c.fillRect(4, y + 3, lw, 16);
+      c.fillStyle = col; c.fillRect(8, y + 6, 3, 10);
+      c.fillStyle = '#d6d6da'; c.fillText(lab, 15, y + 11.5);
       y += o.laneH + 2;
     }
     if (this.playhead != null) {
       const x = Math.round(this.tToX(this.playhead));
       c.fillStyle = '#ffffff'; c.fillRect(x, 0, 1.5, H);
       c.beginPath(); c.moveTo(x - 5, 0); c.lineTo(x + 6, 0); c.lineTo(x + .5, 7); c.fill();
+    }
+  }
+  bands(c, pk, y, h) {
+    // tres capas centradas: graves (atrás, el pico: se ven los bombos), medios y agudos (adelante, el
+    // promedio, más chicos) para que las tres se distingan a cualquier zoom
+    const rate = this.data.rate, W = this.w;
+    const L = [[pk.lo, '#e2462e', 'max', 1], [pk.mid, '#ffb02e', 'mean', 0.9], [pk.hi, '#f3ead2', 'mean', 0.8]];
+    for (const [arr, col, how, k] of L) {
+      c.fillStyle = col;
+      for (let x = 0; x < W; x++) {
+        let i0 = Math.floor(this.xToT(x) * rate), i1 = Math.floor(this.xToT(x + 1) * rate);
+        if (i1 <= i0) i1 = i0 + 1;
+        if (i1 <= 0 || i0 >= arr.length) continue;
+        i0 = Math.max(0, i0); i1 = Math.min(arr.length, i1);
+        let m = 0;
+        if (how === 'max') { for (let i = i0; i < i1; i++) if (arr[i] > m) m = arr[i]; }
+        else { for (let i = i0; i < i1; i++) m += arr[i]; m /= (i1 - i0); }
+        const a = m / 255 * k * h / 2;
+        if (a >= 0.5) c.fillRect(x, y + h / 2 - a, 1, a * 2);
+      }
     }
   }
   wave(c, pk, y, h, color, sym) {

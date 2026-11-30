@@ -16,6 +16,29 @@ def peaks(x, rate=100):
     return (np.clip(pk, 0, 1) * 255).astype(np.uint8)
 
 
+BANDS = {"lo": (None, 180), "mid": (180, 2500), "hi": (2500, None)}   # Hz
+BAND_WEIGHT = {"lo": 1.0, "mid": 0.8, "hi": 0.55}   # alto relativo de cada banda en la onda
+
+
+def band_peaks(x, rate=100):
+    """Picos (0-255) de graves, medios y agudos para la onda por frecuencias. Cada banda se escala
+    a su propio máximo (percentil 99.5) para que las tres se vean, con un peso fijo por banda."""
+    mono = x.mean(axis=0) if x.ndim == 2 else x
+    out = {}
+    for k, (a, b) in BANDS.items():
+        y = mono
+        if a:
+            y = highpass(highpass(y, a), a)
+        if b:
+            y = lowpass(lowpass(y, b), b)
+        hop = SR // rate
+        n = len(y) // hop
+        pk = np.abs(y[: n * hop]).reshape(n, hop).max(axis=1)
+        ref = float(np.percentile(pk, 99.5)) or 1.0
+        out[k] = (np.clip(pk / ref * BAND_WEIGHT[k], 0, 1) * 255).astype(np.uint8)
+    return out
+
+
 def limit(x, ceiling=0.999, block=64, release_s=0.08):
     """Limitador de picos: solo actúa donde la señal supera `ceiling`."""
     n = x.shape[1]

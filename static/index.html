@@ -4,20 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>XtendoDJ</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0d12'/%3E%3Cpath d='M5 16h3M10 10v12M14 6v20M18 11v10M22 8v16M26 14v4' stroke='%2322d3ee' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M5 16h3M10 10v12M14 6v20M18 11v10M22 8v16M26 14v4' stroke='%23ff6a13' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <div class="brand"><b>X</b>TENDO<b>DJ</b></div>
+  <div class="brand">XTENDO<b>DJ</b></div>
   <div class="search">
-    <input id="q" placeholder="Buscar en tu música…" autocomplete="off" spellcheck="false">
+    <svg class="ico" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" placeholder="Buscar en tu música" aria-label="Buscar canción" autocomplete="off" spellcheck="false">
     <div id="results" class="results hidden"></div>
   </div>
-  <label class="btn ghost" for="file">Abrir archivo…</label>
+  <label class="btn ghost" for="file"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg> Abrir archivo</label>
   <input type="file" id="file" accept="audio/*,.flac,.m4a" hidden>
-  <button class="btn ghost" id="open-batch" title="Procesar varias canciones con una plantilla">Lote…</button>
-  <button class="btn ghost" id="help" title="Ver la guía rápida">Guía</button>
+  <button class="btn ghost" id="open-batch" title="Procesar varias canciones con una plantilla"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg> Lote</button>
+  <button class="btn ghost" id="help" title="Ver la guía rápida"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17v.5"/></svg> Guía</button>
 </header>
 
 <main>
@@ -41,15 +42,17 @@
     <!-- canción principal + tempo del resultado -->
     <div class="card trackinfo">
       <div class="titles">
+        <div class="eyebrow">Canción principal</div>
         <h1 id="t-title"></h1>
-        <div id="t-artist" class="muted"></div>
+        <div id="t-artist"></div>
       </div>
       <div class="stats">
-        <div class="stat"><label>BPM original</label><div><b id="t-bpm"></b></div></div>
-        <div class="stat"><label>Tono</label><div><b id="t-key"></b></div></div>
-        <div class="stat"><label>Duración</label><b id="t-dur"></b></div>
+        <div class="stat"><label>BPM</label><b id="t-bpm" class="hot"></b></div>
+        <div class="stat"><label>Tono</label><b id="t-key"></b></div>
+        <div class="stat"><label>Tiempo</label><b><span id="t-time">0:00.0</span><small> / <span id="t-dur"></span></small></b></div>
+        <div class="stat"><label>Compás</label><b id="t-bar">1.1</b></div>
         <div class="stat result-bpm"><label>BPM del resultado</label>
-          <div><input type="number" id="proj-bpm" step="0.01" min="50" max="200">
+          <div><input type="number" id="proj-bpm" step="0.01" min="50" max="200" aria-label="BPM del resultado">
             <button class="mini" id="bpm-reset" title="Volver al BPM original">Original</button></div></div>
       </div>
       <div id="t-warn" class="warn hidden"></div>
@@ -58,35 +61,24 @@
     <!-- canciones fuente -->
     <div class="card">
       <div class="srctabs" id="src-tabs"></div>
-      <div class="toolbar">
-        <button id="play-src" class="btn">▶ Reproducir</button>
-        <button id="loop-sel" class="btn ghost" title="Repetir la selección">⟲ Loop</button>
-        <button id="metro" class="btn ghost" title="Suena un clic en cada beat mientras reproduces (también en la vista previa). Si no cae justo con los bombos, ajusta la grilla.">🔔 Clic</button>
-        <span class="grow"></span>
-        <label class="snap" title="A qué se ajusta la selección sobre la onda (y los bloques en el arreglo). Mantén Alt apretado para seleccionar libre.">Snap <select class="snap-sel"></select></label>
-        <label class="muted small">Zoom</label>
-        <input type="range" id="zoom" min="2" max="400" value="14">
-      </div>
       <div class="gridbar">
+        <button id="play-src" class="btn playbtn" title="Reproducir / pausar (Espacio)" aria-label="Reproducir"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" stroke="none"/></svg></button>
+        <span class="gsep"></span>
         <span class="glabel">Grilla</span>
         <span id="grid-state" class="gstate"></span>
         <label class="small muted">BPM <input type="number" id="grid-bpm" step="0.01" min="50" max="220" title="Escribe el BPM exacto"></label>
-        <button class="mini" id="bpm-half" title="La mitad del tempo">÷2</button>
-        <button class="mini" id="bpm-double" title="El doble del tempo">×2</button>
+        <button class="mini" id="bpm-half" title="La app detectó el doble del tempo: dejarlo a la mitad">÷2</button>
+        <button class="mini" id="bpm-double" title="La app detectó la mitad del tempo: dejarlo al doble">×2</button>
         <span class="gsep"></span>
-        <span class="small muted">Mover</span>
-        <button class="mini" data-nudge="-0.01" title="Mover la grilla 10 ms antes">◀◀</button>
-        <button class="mini" data-nudge="-0.002" title="Mover la grilla 2 ms antes">◀</button>
-        <button class="mini" data-nudge="0.002" title="Mover la grilla 2 ms después">▶</button>
-        <button class="mini" data-nudge="0.01" title="Mover la grilla 10 ms después">▶▶</button>
-        <button class="mini" id="shift-l" title="El «1» del compás está un beat antes">◀ 1 beat</button>
-        <button class="mini" id="shift-r" title="El «1» del compás está un beat después">1 beat ▶</button>
-        <span class="gsep"></span>
-        <button class="btn small" id="grid-here" title="Como en rekordbox: deja la línea blanca justo sobre el bombo del «1» y presiona (tecla G). Marca exactamente donde está la línea. En pausa, las flechas ← → mueven la línea 10 ms (con Shift, 1 ms). Si lo presionas mientras suena, se ajusta al golpe más cercano.">📍 Marcar el 1 <kbd>G</kbd></button>
-        <button class="btn small" id="grid-second" title="Con el primer «1» ya marcado, deja la línea sobre otro «1» lejos (ej. 32 compases después) y presiona (Shift+G): calcula el BPM exacto entre los dos.">📍 Otro 1 → BPM exacto <kbd>⇧G</kbd></button>
+        <button class="btn small" id="grid-here" title="Como en rekordbox: deja la línea blanca justo sobre el bombo del «1» y presiona (tecla G). Marca exactamente donde está la línea. En pausa, las flechas ← → mueven la línea 10 ms (con Shift, 1 ms). Si lo presionas mientras suena, se ajusta al golpe más cercano. Con Shift+G sobre otro «1» lejano se calcula el BPM exacto entre los dos."><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V3"/><path d="M6 4h11l-2.5 4L17 12H6"/></svg> Marcar el 1 <kbd>G</kbd></button>
         <span id="grid-var" class="gvar hidden"></span>
-        <button class="btn ghost small hidden" id="grid-rb" title="Usar la grilla que tienes en rekordbox para esta canción (la que ajustaste allá). Se usa sola la primera vez que abres una canción que rekordbox ya analizó.">rekordbox</button>
-        <button class="btn ghost small" id="grid-auto" title="Volver a la grilla detectada por la app">Automática</button>
+        <span class="seg">
+          <button class="btn small hidden" id="grid-rb" title="Usar la grilla que tienes en rekordbox para esta canción (la que ajustaste allá). Se usa sola la primera vez que abres una canción que rekordbox ya analizó.">rekordbox</button>
+          <button class="btn small" id="grid-auto" title="Volver a la grilla detectada por la app">Automática</button>
+        </span>
+        <span class="grow"></span>
+        <label class="snap" title="A qué se ajusta la selección sobre la onda (y los bloques en el arreglo). Mantén Alt apretado para seleccionar libre.">Snap <select class="snap-sel"></select></label>
+        <label class="snap">Zoom <input type="range" id="zoom" min="2" max="400" value="14"></label>
       </div>
       <div id="wave-src"></div>
       <div class="selbar">
@@ -111,18 +103,19 @@
           <select id="tpl-select" title="Plantillas"></select>
           <button class="btn small" id="tpl-apply">Aplicar</button>
           <button class="btn ghost small" id="tpl-save">Guardar como plantilla…</button>
-          <button class="btn ghost small hidden" id="tpl-del" title="Borrar plantilla">🗑</button>
+          <button class="btn ghost small hidden" id="tpl-del" title="Borrar plantilla" aria-label="Borrar plantilla"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/></svg></button>
         </span>
         <span class="grow"></span>
         <label class="snap" title="A qué se ajustan los bloques, capas y efectos al moverlos o estirarlos, y la selección sobre la onda. Mantén Alt apretado para moverlos libre.">Snap <select class="snap-sel"></select></label>
-        <button class="mini" id="undo" title="Deshacer (Ctrl+Z)">↶</button>
-        <button class="mini" id="redo" title="Rehacer (Ctrl+Y)">↷</button>
+        <button class="icon" id="undo" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+        <button class="icon" id="redo" title="Rehacer (Ctrl+Y)" aria-label="Rehacer"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
       </div>
       <div id="timeline"></div>
       <div class="toolbar">
         <button id="render" class="btn primary">Generar vista previa</button>
-        <button id="play-prev" class="btn" disabled>▶ Escuchar</button>
+        <button id="play-prev" class="btn" disabled><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" stroke="none"/></svg> Escuchar</button>
         <span id="total-info" class="muted"></span>
+        <label class="check small" title="La vista previa se vuelve a generar sola un momento después de cada cambio. Si estaba sonando, sigue desde el mismo punto."><input type="checkbox" id="auto-prev"> Automática</label>
         <span id="prev-stale" class="stale hidden">El arreglo cambió · vuelve a generar</span>
         <span class="grow"></span>
         <label class="check small"><input type="checkbox" id="normalize"> Normalizar volumen a
@@ -179,7 +172,7 @@
         <label class="wide">Carpeta <input id="ex-dir" spellcheck="false"></label>
         <label>Sufijo <input id="ex-suffix" spellcheck="false"></label>
         <label class="check"><input type="checkbox" id="ex-xml"> rekordbox.xml (grilla + hot cues)</label>
-        <button id="export" class="btn primary">Exportar</button>
+        <button id="export" class="btn primary"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg> Exportar</button>
       </div>
       <div id="ex-result" class="muted hidden"></div>
     </div>
@@ -188,7 +181,7 @@
 
 <!-- agregar efecto -->
 <dialog id="fx-dlg" class="wizard">
-  <div class="dlg-head"><h2>Agregar efecto</h2><button class="icon" data-close>✕</button></div>
+  <div class="dlg-head"><h2>Agregar efecto</h2><button class="icon" data-close aria-label="Cerrar"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="tabs">
     <button class="tab-btn on" data-tab="trans">Transiciones</button>
     <button class="tab-btn" data-tab="gen">Generados</button>
@@ -216,7 +209,7 @@
 
 <!-- procesar en lote -->
 <dialog id="batch">
-  <div class="dlg-head"><h2>Procesar en lote</h2><button class="icon" id="batch-close">✕</button></div>
+  <div class="dlg-head"><h2>Procesar en lote</h2><button class="icon" id="batch-close" aria-label="Cerrar"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <p class="muted small">Aplica una plantilla a muchas canciones y las exporta todas. Las canciones nuevas se analizan primero (~30–50 s cada una).</p>
   <div class="exrow">
     <label>Plantilla <select id="b-tpl"></select></label>

@@ -12,7 +12,7 @@ import soundfile as sf
 
 from . import music, rbgrid
 from .audio import SR, decode, read_tags
-from .dsp import STEMS, peaks
+from .dsp import STEMS, band_peaks, peaks
 
 CACHE_VERSION = 1
 ROOT = Path(__file__).resolve().parent.parent
@@ -432,7 +432,8 @@ def analyze(path, cb=lambda p, m: None):
                   subtype="PCM_16", compression_level=0.0).result()
         scales = {k: f.result() for k, f in futs.items()}
     np.save(d / "chroma.npy", ch.astype(np.float16))
-    pk = {"mix": peaks(mix).tolist(), **{k: peaks(v).tolist() for k, v in stems.items()}}
+    pk = {"mix": peaks(mix).tolist(), **{k: peaks(v).tolist() for k, v in stems.items()},
+          **{k: v.tolist() for k, v in band_peaks(mix).items()}}
     (d / "peaks.json").write_text(json.dumps(pk), encoding="utf-8")
     meta = {"version": CACHE_VERSION, "path": str(path.resolve()), "duration": mix.shape[1] / SR,
             "tags": read_tags(path), "beats": beats.tolist(), "downbeats": downbeats.tolist(),
@@ -483,4 +484,10 @@ def get(tid):
 
 
 def peaks_of(tid):
-    return json.loads((CACHE / tid / "peaks.json").read_text(encoding="utf-8"))
+    f = CACHE / tid / "peaks.json"
+    pk = json.loads(f.read_text(encoding="utf-8"))
+    if "lo" not in pk:   # cachés antiguas: agregar graves/medios/agudos para la onda por frecuencias
+        t = get(tid)
+        pk.update({k: v.tolist() for k, v in band_peaks(t.get("mix", 0, t.n)).items()})
+        f.write_text(json.dumps(pk), encoding="utf-8")
+    return pk

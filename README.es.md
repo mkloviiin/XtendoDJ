@@ -20,7 +20,7 @@ al tono, una repetición que se frena antes del compás 1, y un riser y un impac
 
 ![Arreglo con bloques, capas y efectos](docs/img/arreglo.png)
 
-La vista de grilla de abajo está con zoom sobre los bombos, con una línea en cada beat y el metrónomo activado.
+La vista de grilla de abajo está con zoom sobre los bombos, con una línea en cada beat.
 
 ![Ajuste manual de la grilla](docs/img/grilla.png)
 
@@ -93,14 +93,12 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   redoble justo antes de que entre la canción.
 
 ### Grilla manual
-- Un metrónomo suena sobre la canción para verificar la grilla, y también sobre la vista previa del resultado.
 - Si rekordbox ya analizó una canción, la app usa su grilla la primera vez que la abres, leída directo de los
   archivos de análisis de rekordbox sin exportar nada. El botón "rekordbox" la vuelve a poner cuando quieras y
   "Automática" cambia a la detección de la app.
 - El primer beat de un compás se marca como en rekordbox. Dejas la línea sobre el bombo y presionas un botón
   (o la G), y el 1 queda justo en la línea. Las flechas mueven la línea de a 10 ms o de a 1 ms.
-- BPM exacto a partir de dos downbeats lejanos, BPM manual, mitad y doble de tempo, y desplazamientos de
-  2 y 10 ms.
+- BPM exacto a partir de dos downbeats lejanos (Shift + G), BPM manual, y mitad o doble de tempo.
 - Detecta las canciones con tempo variable y muestra un aviso con su rango de BPM.
 
 ### Exportación
@@ -122,7 +120,7 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 | Time-stretch, rampas y pitch-shift | [Rubber Band](https://breakfastquay.com/rubberband/) vía `pylibrb` |
 | Sonoridad (LUFS) | `pyloudnorm` |
 | Servidor | FastAPI y Uvicorn |
-| Interfaz | HTML, CSS y JavaScript sin paso de compilación, y audio con la Web Audio API |
+| Interfaz | HTML, CSS y JavaScript sin paso de compilación, audio con la Web Audio API y una onda coloreada por banda de frecuencia (graves, medios y agudos) |
 
 La grilla se modela como tempo constante. Se ajusta a los beats detectados con una regresión robusta, se
 corrige cuando el detector alterna entre half-time y tempo normal, y luego se afina midiendo el inicio de unos
@@ -203,7 +201,8 @@ La opción `--no-browser` inicia el servidor sin abrir el navegador.
    Para agregar outro, usa una plantilla "con outro" o agrega bloques a la sección Outro. Cuando hay outro,
    el botón "Sugerida" de la canción la corta donde termina la batería para que la outro entre limpia.
 4. Cada bloque tiene un botón de reproducción que lo escucha en loop al tempo del resultado.
-5. Usa "Generar vista previa" para escuchar todo y luego "Exportar".
+5. Usa "Generar vista previa" para escuchar todo y luego "Exportar". Con "Automática" marcada, la vista previa
+   se vuelve a generar un momento después de cada cambio y sigue sonando desde el mismo punto.
 
 La primera vez que abres una canción, una guía de tres pasos explica la pantalla. El botón "Guía" de la barra
 superior la vuelve a mostrar.
@@ -275,15 +274,15 @@ respecto a puntos detectados (loop de intro, loop de outro y coro) y se adaptan 
 
 ### Ajustar la grilla
 
-1. Activa **Clic** y reproduce. Suena un clic en cada beat, más agudo en el primero de cada compás.
-2. Si el clic no coincide con los bombos, pausa sobre un bombo que sea el primer beat de un compás. Haz
-   clic en la onda para dejar la línea ahí y afínala con las flechas (10 ms, o 1 ms con Shift).
+1. Reproduce la canción con el botón al comienzo de la barra de la grilla (o Espacio) y mira si las líneas
+   de compás caen con los bombos.
+2. Si no calzan, pausa sobre un bombo que sea el primer beat de un compás. Haz clic en la onda para dejar la
+   línea ahí y afínala con las flechas (10 ms, o 1 ms con Shift).
 3. Presiona **Marcar el 1** o la tecla G. El 1 queda exactamente en la línea. Si lo presionas mientras
    suena, se ajusta al bombo más cercano para corregir el tiempo del dedo.
 4. Para un BPM exacto, deja la línea sobre otro primer beat lejano (32 a 64 compases después) y presiona
-   **Otro 1 → BPM exacto** o Shift + G.
-5. También puedes escribir el BPM, usar mitad o doble, desplazar la grilla 2 o 10 ms, mover el primer beat
-   de a un tiempo o volver a la grilla automática.
+   Shift + G.
+5. También puedes escribir el BPM, usar mitad o doble, usar la grilla de rekordbox o volver a la automática.
 
 Con Ctrl y la rueda del mouse se hace zoom sobre la onda y aparece una línea en cada beat. El arreglo se
 conserva al ajustar la grilla.
@@ -407,3 +406,4 @@ GPL-3.0 con su código fuente.
 - [FFmpeg](https://ffmpeg.org/), distribuido mediante [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg).
 - [FastAPI](https://fastapi.tiangolo.com/) y [Uvicorn](https://www.uvicorn.org/), licencias MIT y BSD.
 - [pyloudnorm](https://github.com/csteinmetz1/pyloudnorm), licencia MIT.
+- Fuentes [Barlow](https://github.com/jpt/barlow) y [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), incluidas en `static/fonts`, licencia SIL Open Font License 1.1.

@@ -172,8 +172,8 @@ export class Timeline {
   draw() {
     const c = this.canvas.getContext('2d'), dpr = devicePixelRatio || 1, W = this.w, L = this.lanes(), H = L.H;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = '#0d1117'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#0a0d12'; c.fillRect(0, 0, W, LANE.ruler);
+    c.fillStyle = '#0d0d0f'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#0a0a0b'; c.fillRect(0, 0, W, LANE.ruler);
     for (const [k, [y, h]] of Object.entries({ io: L.io, main: L.main, layer: L.layer, fx: L.fx, wave: L.wave })) {
       c.fillStyle = '#ffffff04'; c.fillRect(0, y, W, h);
     }
@@ -181,8 +181,8 @@ export class Timeline {
     const tm = this.tm;
     {  // zona antes del compás 1: ahí se sueltan los efectos que suenan antes de la canción
       const x0 = this.tToX(-this.pad), x1 = this.tToX(this.pre);
-      c.fillStyle = '#a78bfa14'; c.fillRect(x0, 0, x1 - x0, H);
-      c.fillStyle = '#a78bfa'; c.font = '10px system-ui'; c.textBaseline = 'top';
+      c.fillStyle = '#e2462e12'; c.fillRect(x0, 0, x1 - x0, H);
+      c.fillStyle = '#ff8a75'; c.font = '600 11px "Barlow Condensed", system-ui'; c.textBaseline = 'top';
       if (x1 - x0 > 46) c.fillText(x1 - x0 > 90 ? 'antes del inicio' : 'antes', x0 + 4, 3);
     }
     // grilla
@@ -190,7 +190,7 @@ export class Timeline {
     const avgBarPx = this.pps * (this.duration / Math.max(1, totalBeats / 4));
     let lab = 1; while (avgBarPx * lab < 34) lab *= 2;
     let step = 1; while (avgBarPx * step < 5) step *= 2;
-    c.font = '10px system-ui'; c.textBaseline = 'top';
+    c.font = '10px "JetBrains Mono", ui-monospace, monospace'; c.textBaseline = 'top';
     const b0 = Math.max(0, Math.floor(tm.beatAt(this.xToT(0)) / 4) - 1), b1 = Math.ceil(tm.beatAt(this.xToT(W)) / 4) + 1;
     for (let n = b0; n <= b1; n++) {
       const mid = n % 4 === 0, major = n % 16 === 0;
@@ -198,7 +198,7 @@ export class Timeline {
       const x = Math.round(this.tToX(tm.time(n * 4))) + .5;
       c.strokeStyle = major ? '#ffffff40' : mid ? '#ffffff1e' : '#ffffff0c';
       c.beginPath(); c.moveTo(x, LANE.ruler - (mid ? 8 : 4)); c.lineTo(x, H); c.stroke();
-      if (n % lab === 0) { c.fillStyle = major ? '#c9d1d9' : '#6e7b8b'; c.fillText(String(n + 1), x + 3, 3); }
+      if (n % lab === 0) { c.fillStyle = major ? '#d6d6da' : '#8f8f98'; c.fillText(String(n + 1), x + 3, 4); }
     }
     // beats (y subdivisiones del snap) cuando hay zoom suficiente
     const beatPx = avgBarPx / 4, sub = snapStep() && snapStep() < 1 ? snapStep() : 1;
@@ -213,7 +213,7 @@ export class Timeline {
     }
     // cambios de tempo
     let lastBpm = null, lastX = -999;
-    c.fillStyle = '#fbbf24';
+    c.fillStyle = '#ffb02e';
     for (let n = 0; n * 4 < tm.mainBeats; n++) {
       const bpm = tm.bpms[n * 4];
       if (lastBpm === null || Math.abs(bpm - lastBpm) > 0.05) {
@@ -225,7 +225,7 @@ export class Timeline {
     // onda del resultado
     if (this.peaks) {
       const [y, h] = L.wave, pk = this.peaks;
-      c.fillStyle = this.stale ? '#a9b8cc55' : '#a9b8cc';
+      c.fillStyle = this.stale ? '#8f8f9855' : '#a5a5ad';
       for (let x = 0; x < W; x++) {
         let i0 = Math.floor(this.xToT(x) * this.rate), i1 = Math.floor(this.xToT(x + 1) * this.rate);
         if (i1 <= i0) i1 = i0 + 1; if (i1 <= 0 || i0 >= pk.length) continue;
@@ -234,7 +234,7 @@ export class Timeline {
         const a = m / 255 * h / 2; c.fillRect(x, y + h / 2 - a, 1, Math.max(1, a * 2));
       }
     } else {
-      c.fillStyle = '#6e7b8b'; c.font = '11px system-ui'; c.textBaseline = 'middle';
+      c.fillStyle = '#8f8f98'; c.font = '12px Barlow, system-ui'; c.textBaseline = 'middle';
       c.fillText('Genera la vista previa para ver y escuchar el resultado', 10, L.wave[0] + L.wave[1] / 2);
     }
     // elementos
@@ -247,20 +247,20 @@ export class Timeline {
       c.fillStyle = it.color; c.fillRect(r.x0, r.y, 2, r.h);
       const editing = this.editKey === it.key;
       if (sel || editing) {
-        c.strokeStyle = editing ? '#fbbf24' : '#ffffff'; c.lineWidth = 1.5;
+        c.strokeStyle = editing ? '#ffb02e' : '#ff6a13'; c.lineWidth = 1.5;
         if (editing) c.setLineDash([5, 3]);
         c.strokeRect(r.x0 + .75, r.y + .75, r.x1 - r.x0 - 1.5, r.h - 1.5);
         c.setLineDash([]); c.lineWidth = 1;
       }
       if (editing) {  // tiradores de los bordes que se pueden estirar
-        c.fillStyle = '#fbbf24';
+        c.fillStyle = '#ffb02e';
         if (it.resizable?.left) c.fillRect(r.x0, r.y + 2, 4, r.h - 4);
         if (it.resizable?.right) c.fillRect(r.x1 - 4, r.y + 2, 4, r.h - 4);
       }
       c.save(); c.beginPath(); c.rect(r.x0, r.y, r.x1 - r.x0, r.h); c.clip();
-      c.fillStyle = '#e6edf3'; c.font = `600 ${it.kind === 'main' ? 11 : 10}px system-ui`;
+      c.fillStyle = '#ededee'; c.font = `600 ${it.kind === 'main' ? 12 : 11}px Barlow, system-ui`;
       c.fillText(it.label, Math.max(r.x0, 0) + 5, r.y + 3);
-      if (it.sub && it.kind === 'main') { c.fillStyle = '#8b98a8'; c.font = '10px system-ui'; c.fillText(it.sub, Math.max(r.x0, 0) + 5, r.y + (isIO(it) ? 17 : 20)); }
+      if (it.sub && it.kind === 'main') { c.fillStyle = '#a5a5ad'; c.font = '11px Barlow, system-ui'; c.fillText(it.sub, Math.max(r.x0, 0) + 5, r.y + (isIO(it) ? 17 : 20)); }
       // repeticiones
       if (it.reps > 1) {
         c.strokeStyle = it.color + '77';
@@ -271,9 +271,9 @@ export class Timeline {
     // al arrastrar un bloque principal: dónde va a quedar
     if (this.drag && this.drag.mode === 'move' && this.drag.item.kind === 'main') {
       const it = this.drag.item, tg = this.dropTarget(it, this.drag.pointer, this.drag.lane);
-      c.font = '600 10px system-ui'; c.textBaseline = 'bottom';
+      c.font = '600 11px "Barlow Condensed", system-ui'; c.textBaseline = 'bottom';
       const tag = (txt, x, y) => {
-        c.fillStyle = '#0d1117d0'; c.fillRect(x, y - 1, c.measureText(txt).width + 8, 14);
+        c.fillStyle = '#0a0a0be0'; c.fillRect(x, y - 1, c.measureText(txt).width + 8, 14);
         c.fillStyle = '#ffffff'; c.fillText(txt, x + 4, y + 12);
       };
       if (tg.list === it.list && tg.index === it.index) {  // mismo lugar: se ajusta el solape
@@ -289,15 +289,15 @@ export class Timeline {
       }
     }
     // etiquetas de carril
-    c.font = '600 9px system-ui'; c.textBaseline = 'top';
+    c.font = '600 11px "Barlow Condensed", system-ui'; c.textBaseline = 'top';
     for (const [name, [y]] of [['INTRO / OUTRO', L.io], ['CANCIÓN', L.main], ['CAPAS', L.layer], ['FX', L.fx], ['RESULTADO', L.wave]]) {
       const w = c.measureText(name).width + 8;
-      c.fillStyle = '#0d1117d0'; c.fillRect(W - w - 4, y + 2, w, 13);
-      c.fillStyle = '#6e7b8b'; c.fillText(name, W - w, y + 4);
+      c.fillStyle = '#0a0a0be0'; c.fillRect(W - w - 4, y + 2, w, 14);
+      c.fillStyle = '#8f8f98'; c.fillText(name, W - w, y + 4);
     }
     // cursor y playhead
     const xc = Math.round(this.tToX(this.cursor));
-    c.fillStyle = '#22d3ee88'; c.fillRect(xc, LANE.ruler, 1, H);
+    c.fillStyle = '#ff6a1399'; c.fillRect(xc, LANE.ruler, 1, H);
     if (this.playhead != null) {
       const x = Math.round(this.tToX(this.playhead));
       c.fillStyle = '#ffffff'; c.fillRect(x, 0, 1.5, H);

@@ -1,6 +1,7 @@
 // XtendoDJ — lógica de la interfaz
 import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, FILTER_OPENING, FILTER_Q, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks, SNAPS, MIN_BARS, snap, snapBeats, snapStep, qBars, snapBarsStep } from './util.js';
 import { player } from './player.js';
+import { icon as ic } from './icons.js';
 import { WaveView } from './waveview.js';
 import { Timeline } from './timeline.js';
 
@@ -228,6 +229,7 @@ function afterChange() {
   store.set('proj2:' + S.mainTid, { proj: S.proj, tids: Object.keys(S.tracks), gridKey: gridKey(S.mainTid) });
   S.stale = true;
   renderAll();
+  scheduleAuto();
 }
 function undo() { if (S.history.length < 2) return; S.future.push(S.history.pop()); S.proj = JSON.parse(S.history[S.history.length - 1]); afterChange(); }
 function redo() { if (!S.future.length) return; const s = S.future.pop(); S.history.push(s); S.proj = JSON.parse(s); afterChange(); }
@@ -253,7 +255,7 @@ function layout() {
     items.push({
       kind: 'main', list: r, index: i, key: `${r}:${i}`, t0: tm.time(start), t1: tm.time(start + len), color: ROLE_COLOR[r], reps: b.repeat,
       draggable: true, resizable: { left: b.kind !== 'repeat', right: true }, prevEnd, prevLen,
-      label: b.kind === 'repeat' ? `⟳ ${REPEAT_NAME[b.direction] || 'Repetición'}` : (b.label || ROLE_NAME[r]) + (b.repeat > 1 ? ` ×${b.repeat}` : '') + (b.end && b.end !== 'none' ? ' ⚡' : ''),
+      label: b.kind === 'repeat' ? `${REPEAT_NAME[b.direction] || 'Repetición'}` : (b.label || ROLE_NAME[r]) + (b.repeat > 1 ? ` ×${b.repeat}` : '') + (b.end && b.end !== 'none' ? ` · ${(ENDS.find(e => e[0] === b.end) || [, ''])[1].toLowerCase()}` : ''),
       sub: b.kind === 'repeat' ? repeatSub(b) + (b.overlap ? ` · entra ${b.overlap} c. antes` : '') : stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : '')
         + (b.space && b.space !== 'none' ? ` · ${SPACE_SHORT[b.space]}` : '') + (b.overlap ? ` · entra ${b.overlap} c. antes` : ''),
     });
@@ -337,7 +339,7 @@ function renderAll() {
   }
   const totBars = fmtB(L.tm.mainBeats / 4);
   $('#total-info').innerHTML = `Total <b>${totBars} compases · ${fmtTime(L.tm.mainEnd)}</b> (original ${fmtTime(mainInfo().duration)})`;
-  $('#prev-stale').classList.toggle('hidden', !S.prev || !S.stale);
+  $('#prev-stale').classList.toggle('hidden', !S.prev || !S.stale || $('#auto-prev').checked);
   $('#proj-bpm').value = (+p.bpm).toFixed(2);
   $('#normalize').checked = !!p.master?.normalize;
   $('#lufs').value = p.master?.lufs ?? -9;
@@ -386,7 +388,7 @@ function blockCard(list, i, b) {
   const advanced = (b.filter && b.filter !== 'none') || (b.end && b.end !== 'none') || b.gain_db || b.semis || b.tempo_to || hasSpace || b.overlap;
   el.innerHTML = `
     <div class="row">
-      <button class="icon play ${playing ? 'on' : ''}" title="Escuchar en loop (al BPM del resultado)">${playing ? '■' : '▶'}</button>
+      <button class="icon play ${playing ? 'on' : ''}" title="Escuchar en loop (al BPM del resultado)" aria-label="Escuchar">${ic(playing ? 'stop' : 'play')}</button>
       ${b.label && b.label !== ROLE_NAME[list] ? `<span class="chip">${esc(b.label)}</span>` : ''}
       ${other || isLayer ? `<span class="chip track" title="${esc(T(b.tid).info.title)}">${esc(shortTitle(b.tid))}</span>` : ''}
       ${b.overlap ? `<span class="chip ov" title="Entra antes de que termine el bloque anterior y suenan juntos">solapa ${b.overlap} c.</span>` : ''}
@@ -395,8 +397,8 @@ function blockCard(list, i, b) {
       <span>× <input class="b-rep" type="number" min="1" max="64" value="${b.repeat}" title="Repeticiones"></span>
       <span class="total">= ${fmtB(b.bars * b.repeat)} c.</span>
       <span class="acts">
-        ${isLayer ? '' : '<button class="icon up" title="Subir">↑</button><button class="icon down" title="Bajar">↓</button>'}
-        <button class="icon dup" title="Duplicar">⧉</button><button class="icon del" title="Eliminar (Supr)">✕</button>
+        ${isLayer ? '' : `<button class="icon up" title="Subir" aria-label="Subir">${ic('up')}</button><button class="icon down" title="Bajar" aria-label="Bajar">${ic('down')}</button>`}
+        <button class="icon dup" title="Duplicar" aria-label="Duplicar">${ic('copy')}</button><button class="icon del" title="Eliminar (Supr)" aria-label="Eliminar">${ic('close')}</button>
       </span>
     </div>
     <div class="row">
@@ -480,14 +482,14 @@ function repeatBlockCard(list, i, b) {
   const first = placeBlocks(S.proj)[0], canOverlap = !(first && first.role === list && first.index === i);
   el.innerHTML = `
     <div class="row">
-      <button class="icon play ${playing ? 'on' : ''}" title="Escuchar">${playing ? '■' : '▶'}</button>
-      <span class="chip rep">⟳ ${esc(REPEAT_NAME[b.direction] || 'Repetición')}</span>
+      <button class="icon play ${playing ? 'on' : ''}" title="Escuchar" aria-label="Escuchar">${ic(playing ? 'stop' : 'play')}</button>
+      <span class="chip rep">${ic('repeat', 12)} ${esc(REPEAT_NAME[b.direction] || 'Repetición')}</span>
       <span title="Cuánto ocupa en la intro. Si lo acortas, la curva se corta ahí (no se acelera).">largo <input class="b-bars" type="number" min="${MIN_BARS}" max="16" step="${snapBarsStep()}" value="${fmtB(b.bars)}"> c.</span>
       <span title="Cuánto dura el frenado (o la aceleración) completo">curva <input class="r-curve" type="number" min="${MIN_BARS}" max="16" step="${snapBarsStep()}" value="${fmtB(Math.max(+b.curve || 0, b.bars))}"> c.</span>
       ${b.overlap ? `<span class="chip ov">solapa ${b.overlap} c.</span>` : ''}
       <span class="acts">
-        <button class="icon up" title="Subir">↑</button><button class="icon down" title="Bajar">↓</button>
-        <button class="icon dup" title="Duplicar">⧉</button><button class="icon del" title="Eliminar (Supr)">✕</button>
+        <button class="icon up" title="Subir" aria-label="Subir">${ic('up')}</button><button class="icon down" title="Bajar" aria-label="Bajar">${ic('down')}</button>
+        <button class="icon dup" title="Duplicar" aria-label="Duplicar">${ic('copy')}</button><button class="icon del" title="Eliminar (Supr)" aria-label="Eliminar">${ic('close')}</button>
       </span>
     </div>
     <div class="row">
@@ -564,9 +566,9 @@ function fxCard(i, f) {
   const kicks = [...S.fxAll].sort((a, b) => /kick|bombo/i.test(b.name) - /kick|bombo/i.test(a.name));
   el.innerHTML = `
     <div class="row">
-      <button class="icon play" title="Escuchar">▶</button>
+      <button class="icon play" title="Escuchar" aria-label="Escuchar">${ic('play')}</button>
       <span class="fxname" title="${esc(f.path || '')}">${esc(fxLabel(f))}</span>
-      <span class="acts"><button class="icon dup" title="Duplicar">⧉</button><button class="icon del" title="Eliminar (Supr)">✕</button></span>
+      <span class="acts"><button class="icon dup" title="Duplicar" aria-label="Duplicar">${ic('copy')}</button><button class="icon del" title="Eliminar (Supr)" aria-label="Eliminar">${ic('close')}</button></span>
     </div>
     <div class="row">
       <span>En <select class="f-sec">${opt(ROLES.map(r => [r, ROLE_NAME[r]]), f.sec)}</select></span>
@@ -723,22 +725,18 @@ async function previewFxItem(f) {
   } catch (e) { toast(e.message, true); }
 }
 $('#play-src').onclick = () => { if (player.isPlaying('src')) { S.cursor = player.time(); player.stop(); } else playSrc(); };
-$('#loop-sel').onclick = () => {
-  S.loop = !S.loop; $('#loop-sel').classList.toggle('on', S.loop);
-  if (S.loop && srcView.sel) { S.cursor = Math.max(0, srcView.barT(srcView.sel.a)); if (player.isPlaying('src')) playSrc(); }
-  else if (player.isPlaying('src')) playSrc(player.time());
-};
 $('#play-prev').onclick = () => {
   if (player.isPlaying('prev')) { S.prevCursor = player.time(); player.stop(); }
   else if (S.prevBuf) player.play(S.prevBuf, 'prev', S.prevCursor);
 };
 document.addEventListener('player', () => {
-  $('#play-src').textContent = player.isPlaying('src') ? '❚❚ Pausa' : '▶ Reproducir';
-  $('#play-prev').textContent = player.isPlaying('prev') ? '❚❚ Pausa' : '▶ Escuchar';
-  $$('.block .play').forEach(btn => { btn.classList.remove('on'); if (!btn.closest('.fx')) btn.textContent = '▶'; });
+  const ps = player.isPlaying('src');
+  $('#play-src').innerHTML = ic(ps ? 'pause' : 'play', 16); $('#play-src').classList.toggle('on', ps); $('#play-src').setAttribute('aria-label', ps ? 'Pausa' : 'Reproducir');
+  $('#play-prev').innerHTML = player.isPlaying('prev') ? `${ic('pause')} Pausa` : `${ic('play')} Escuchar`;
+  $$('.block .play').forEach(btn => { btn.classList.remove('on'); if (!btn.closest('.fx')) btn.innerHTML = ic('play'); });
   if (player.owner?.startsWith('snip:') && player.isPlaying()) {
     const btn = $(`.block[data-key="${player.owner.slice(5)}"] .play`);
-    if (btn) { btn.classList.add('on'); btn.textContent = '■'; }
+    if (btn) { btn.classList.add('on'); btn.innerHTML = ic('stop'); }
   }
 });
 document.addEventListener('keydown', e => {
@@ -772,10 +770,24 @@ const trackAlt = e => { snap.alt = !!e.altKey; };
 addEventListener('keyup', e => { if (e.key === 'Alt') e.preventDefault(); });   // que Alt no abra el menú del navegador
 addEventListener('blur', () => { snap.alt = false; });
 renderSnap();
+// displays del deck: tiempo (con décimas) y compás.beat de la canción que se está viendo
+let deckLast = '';
+function updateDeck(t) {
+  const g = T(S.srcTid)?.info.grid; if (!g) return;
+  const m = Math.floor(t / 60), sec = t - m * 60;
+  const time = `${m}:${sec.toFixed(1).padStart(4, '0')}`;
+  const rel = t - g.g0, bar = Math.floor(rel / g.bar), beat = Math.floor((rel - bar * g.bar) / g.beat) + 1;
+  const key = time + '|' + bar + '.' + beat;
+  if (key === deckLast) return;
+  deckLast = key;
+  $('#t-time').textContent = time;
+  $('#t-bar').textContent = `${bar + 1}.${beat}`;
+}
 (function tick() {
   if (S.proj) {
     const ts = player.isPlaying('src') ? player.time() : null;
     srcView.playhead = ts ?? S.cursor; if (ts != null) srcView.follow(ts); srcView.draw();
+    updateDeck(ts ?? S.cursor);
     const tp = player.isPlaying('prev') ? player.time() : null;
     timeline.playhead = tp ?? (S.prev ? S.prevCursor : null); timeline.cursor = S.tlCursor + (S.lastPre || 0);
     if (tp != null) timeline.follow(tp);
@@ -792,19 +804,46 @@ $('#normalize').onchange = e => { S.proj.master = { ...(S.proj.master || {}), no
 $('#lufs').onchange = e => { S.proj.master = { ...(S.proj.master || {}), lufs: +e.target.value }; changed(); };
 
 // ------------------------------------------------------------------ vista previa / exportar
-$('#render').onclick = async () => {
+// Generar la vista previa. A mano: suena desde el comienzo. Automática (casilla): se genera sola un
+// momento después del último cambio; si ya estaba sonando, sigue desde el mismo punto, y si no, no suena.
+const R = { busy: false, again: false, timer: null };
+async function renderPreview(auto = false) {
+  if (R.busy) { R.again = true; return; }       // hay una generando: al terminar se hace otra con lo último
+  R.busy = true; R.again = false;
   const btn = $('#render'); btn.disabled = true; btn.textContent = 'Generando…';
   const slow = setTimeout(() => { btn.textContent = 'Estirando tempo / tono…'; }, 2500);
+  const sent = JSON.stringify(S.proj);
   try {
     const res = await api.postJSON('/api/render', S.proj);
-    S.prevBuf = await player.load(`/api/preview.wav?t=${Date.now()}`);
+    const buf = await player.load(`/api/preview.wav?t=${Date.now()}`);
+    const wasPlaying = player.isPlaying('prev'), at = wasPlaying ? player.time() : S.prevCursor;
     res.peaks = Uint8Array.from(res.peaks.mix);
-    S.prev = res; S.stale = false; S.prevCursor = 0;
+    S.prevBuf = buf; S.prev = res;
+    S.stale = JSON.stringify(S.proj) !== sent;   // si cambiaste algo mientras se generaba, sigue desactualizada
     $('#play-prev').disabled = false;
+    if (!auto) { S.prevCursor = 0; player.play(S.prevBuf, 'prev', 0); }
+    else {
+      S.prevCursor = Math.min(at || 0, Math.max(0, buf.duration - 0.05));
+      if (wasPlaying) player.play(S.prevBuf, 'prev', S.prevCursor);
+    }
     renderAll();
-    player.play(S.prevBuf, 'prev', 0);
   } catch (e) { toast(e.message, true); }
   clearTimeout(slow); btn.disabled = false; btn.textContent = 'Generar vista previa';
+  R.busy = false;
+  if (R.again || (autoPrev() && S.stale)) scheduleAuto(300);
+}
+const autoPrev = () => $('#auto-prev').checked;
+function scheduleAuto(ms = 1000) {
+  clearTimeout(R.timer);
+  if (autoPrev() && S.proj) R.timer = setTimeout(() => renderPreview(true), ms);
+}
+$('#render').onclick = () => { clearTimeout(R.timer); renderPreview(false); };
+$('#auto-prev').checked = store.get('autoPrev', false);
+$('#auto-prev').onchange = e => {
+  store.set('autoPrev', e.target.checked);
+  if (e.target.checked && S.proj && (S.stale || !S.prev)) scheduleAuto(200);
+  else clearTimeout(R.timer);
+  renderAll();
 };
 
 function savePrefs() { store.set('prefs', { format: $('#ex-format').value, outdir: $('#ex-dir').value, suffix: $('#ex-suffix').value, xml: $('#ex-xml').checked }); }
@@ -820,7 +859,7 @@ $('#export').onclick = async () => {
     $('#reveal').onclick = () => api.post('/api/reveal', { path: res.path }).catch(e => toast(e.message, true));
     toast('Exportado ✔');
   } catch (e) { toast(e.message, true); }
-  btn.disabled = false; btn.textContent = 'Exportar';
+  btn.disabled = false; btn.innerHTML = `${ic('download')} Exportar`;
 };
 
 // ------------------------------------------------------------------ plantillas
@@ -828,7 +867,7 @@ async function loadTemplates(selectId) {
   S.templates = await api.get('/api/templates');
   for (const id of ['#tpl-select', '#b-tpl']) {
     const sel = $(id), cur = selectId || sel.value || 'dj32';
-    sel.innerHTML = S.templates.map(t => `<option value="${esc(t.id)}">${t.builtin ? '' : '★ '}${esc(t.name)}</option>`).join('');
+    sel.innerHTML = S.templates.map(t => `<option value="${esc(t.id)}">${t.builtin ? '' : 'Mía · '}${esc(t.name)}</option>`).join('');
     sel.value = S.templates.some(t => t.id === cur) ? cur : 'dj32';
   }
   updateTplDel();
@@ -900,7 +939,7 @@ function addFxNow(f) {
 }
 function fxOptRow(title, desc, onPlay, onAdd, extra = null) {
   const d = document.createElement('div'); d.className = 'fxopt';
-  d.innerHTML = `<button class="icon play" title="Escuchar">▶</button><div class="t"><b></b><small></small></div><span class="ex"></span><button class="btn small add">Agregar</button>`;
+  d.innerHTML = `<button class="icon play" title="Escuchar" aria-label="Escuchar">${ic('play')}</button><div class="t"><b></b><small></small></div><span class="ex"></span><button class="btn small add">Agregar</button>`;
   $('b', d).textContent = title; $('small', d).textContent = desc;
   $('.play', d).onclick = onPlay; $('.add', d).onclick = onAdd;
   if (extra) $('.ex', d).append(extra);
@@ -941,7 +980,7 @@ async function searchFx() {
   if (!list.length) { box.innerHTML = `<div class="muted small">No hay efectos${S.config.fx_dirs.length ? '' : ' (no encontré una carpeta de efectos junto a la app)'}.</div>`; return; }
   box.replaceChildren(...list.map(f => {
     const rep = document.createElement('button');
-    rep.className = 'btn ghost small rep'; rep.textContent = '⟳ Intro'; rep.title = 'Usar este sonido en una repetición que se frena al comienzo de la intro';
+    rep.className = 'btn ghost small rep'; rep.innerHTML = `${ic('repeat', 12)} Intro`; rep.title = 'Usar este sonido en una repetición que se frena al comienzo de la intro';
     rep.onclick = () => {
       S.proj.intro.unshift(newRepeatBlock('slow', 'intro', { src: 'sample', path: f.path }));
       $('#fx-dlg').close(); changed(); select('intro', 0);
@@ -972,7 +1011,7 @@ const WZ_DESC = {
 function wizParts(tid) {
   const i = T(tid).info, sg = i.suggest, g = i.grid, out = [];
   if (WZ.kind === 'block' && WZ.sec === 'song') out.push({ id: 'full', label: 'Canción completa', name: 'Canción', start: sg.song_start, bars: g.n_bars - sg.song_start });
-  out.push({ id: 'hook', label: '★ Coro', name: 'Coro', start: sg.hook.start, bars: sg.hook.bars });
+  out.push({ id: 'hook', label: 'Coro sugerido', name: 'Coro', start: sg.hook.start, bars: sg.hook.bars });
   if (WZ.kind === 'block' && WZ.sec !== 'song') {
     const lp = WZ.sec === 'outro' ? sg.outro_loop : sg.intro_loop;
     out.push({ id: 'loop', label: WZ.sec === 'outro' ? 'Loop sugerido para outro' : 'Loop sugerido para intro', name: 'Loop', start: lp.start, bars: lp.bars });
@@ -1009,7 +1048,7 @@ function chip(attr, val, label, on) { return `<button class="opt ${on ? 'on' : '
 function wizTypeRow() {  // intro / outro: trozo de canción o repetición
   if (WZ.kind !== 'block' || WZ.sec === 'song') return '';
   return `<div class="wrow wtype"><span class="wlabel">Tipo</span>${chip('btype', 'audio', 'Trozo de una canción', WZ.btype === 'audio')}
-    ${chip('btype', 'slow', '⟳ Repetición que se frena', WZ.btype === 'slow')}${chip('btype', 'fast', '⟳ Repetición que acelera', WZ.btype === 'fast')}</div>`;
+    ${chip('btype', 'slow', 'Repetición que se frena', WZ.btype === 'slow')}${chip('btype', 'fast', 'Repetición que acelera', WZ.btype === 'fast')}</div>`;
 }
 function bindWizType(dlg) {
   $$('[data-btype]', dlg).forEach(b => b.onclick = () => {
@@ -1020,11 +1059,11 @@ function bindWizType(dlg) {
 }
 function renderRepeatWizard(dlg, key) {
   dlg.innerHTML = `
-    <div class="dlg-head"><h2>${WZ_TITLE[key]}</h2><button class="icon" data-close>✕</button></div>
+    <div class="dlg-head"><h2>${WZ_TITLE[key]}</h2><button class="icon" data-close aria-label="Cerrar">${ic('close', 16)}</button></div>
     <p class="muted small">Un golpe corto se repite y ${WZ.btype === 'slow' ? 'se frena' : 'acelera'} hasta caer justo en el bloque siguiente. ${WZ.sec === 'outro' ? 'Sirve para cerrar.' : 'Es una buena forma de empezar la intro.'}</p>
     ${wizTypeRow()}
     <div class="wstep"><span class="wnum">1</span><div class="wbody"><div class="wlabel">De qué canción sale el golpe</div>
-      <div class="wrow">${Object.keys(S.tracks).map(t => chip('tid', t, (t === S.mainTid ? '★ ' : '') + shortTitle(t), t === WZ.tid)).join('')}</div>
+      <div class="wrow">${Object.keys(S.tracks).map(t => chip('tid', t, shortTitle(t) + (t === S.mainTid ? ' · principal' : ''), t === WZ.tid)).join('')}</div>
     </div></div>
     <div class="wstep"><span class="wnum">2</span><div class="wbody"><div class="wlabel">Largo y posición</div>
       <div class="wrow"><span>Largo <input type="number" id="wz-rbars" min="1" max="16" value="${WZ.rbars}"> compases</span>
@@ -1032,7 +1071,7 @@ function renderRepeatWizard(dlg, key) {
     </div></div>
     <p class="muted small">Por defecto repite el primer golpe de lo que viene ${WZ.sec === 'outro' ? 'antes' : 'después'}. En su tarjeta puedes elegir otro golpe, uno de tu pack o hacerlo más corto.</p>
     <div class="dlg-foot"><button class="btn ghost" data-close>Cancelar</button><span class="grow"></span>
-      <button class="btn ghost" id="wz-play">▶ Escuchar</button><button class="btn primary" id="wz-add">Agregar</button></div>`;
+      <button class="btn ghost" id="wz-play">${ic('play')} Escuchar</button><button class="btn primary" id="wz-add">Agregar</button></div>`;
   $$('[data-close]', dlg).forEach(b => b.onclick = () => dlg.close());
   bindWizType(dlg);
   $$('[data-tid]', dlg).forEach(b => b.onclick = () => { WZ.tid = b.dataset.tid; renderWizard(); });
@@ -1058,11 +1097,11 @@ function renderWizard() {
       : '<span class="muted small">El tono ya es compatible con la canción principal.</span>';
   }
   dlg.innerHTML = `
-    <div class="dlg-head"><h2>${WZ_TITLE[key]}</h2><button class="icon" data-close>✕</button></div>
+    <div class="dlg-head"><h2>${WZ_TITLE[key]}</h2><button class="icon" data-close aria-label="Cerrar">${ic('close', 16)}</button></div>
     <p class="muted small">${WZ_DESC[key]}</p>
     ${wizTypeRow()}
     <div class="wstep"><span class="wnum">1</span><div class="wbody"><div class="wlabel">Canción</div>
-      <div class="wrow">${Object.keys(S.tracks).map(t => chip('tid', t, (t === S.mainTid ? '★ ' : '') + shortTitle(t), t === WZ.tid)).join('')}
+      <div class="wrow">${Object.keys(S.tracks).map(t => chip('tid', t, shortTitle(t) + (t === S.mainTid ? ' · principal' : ''), t === WZ.tid)).join('')}
         <button class="opt ghost" data-search>Buscar otra canción…</button></div>
       <div class="wsearch ${WZ.search ? '' : 'hidden'}"><input id="wz-q" placeholder="Nombre de la canción o carpeta" spellcheck="false"><div class="wresults" id="wz-res"></div></div>
     </div></div>
@@ -1071,7 +1110,7 @@ function renderWizard() {
     </div></div>
     <div class="wstep"><span class="wnum">3</span><div class="wbody"><div class="wlabel">Qué suena</div>
       <div class="wrow">${STEM_OPTS.map(([id, l]) => chip('stems', id, l, id === WZ.stems)).join('')}
-        <button class="btn ghost small" id="wz-play">▶ Escuchar</button></div>
+        <button class="btn ghost small" id="wz-play">${ic('play')} Escuchar</button></div>
     </div></div>
     <div class="wstep"><span class="wnum">4</span><div class="wbody"><div class="wlabel">${WZ.kind === 'layer' ? 'Dónde y cuánto' : 'Cuánto y dónde'}</div>
       <div class="wrow">
@@ -1305,7 +1344,7 @@ function renderTabs() {
     const i = T(tid).info, main = tid === S.mainTid;
     const d = document.createElement('div');
     d.className = 'tab' + (tid === S.srcTid ? ' active' : '');
-    d.innerHTML = `${main ? '<b title="Canción principal">★</b> ' : ''}<span class="t"></span> <small>${i.grid.bpm.toFixed(1)} · ${i.key ? i.key.camelot : '—'}</small>${main ? '' : '<button class="icon x" title="Quitar del proyecto">✕</button>'}`;
+    d.innerHTML = `${main ? `<b title="Canción principal">${ic('star', 13)}</b>` : ''}<span class="t"></span> <small>${i.grid.bpm.toFixed(1)} · ${i.key ? i.key.camelot : '—'}</small>${main ? '' : `<button class="icon x" title="Quitar del proyecto" aria-label="Quitar del proyecto">${ic('close', 12)}</button>`}`;
     $('.t', d).textContent = i.title;
     d.onclick = e => { if (!e.target.closest('.x')) showSource(tid); };
     const x = $('.x', d);
@@ -1344,10 +1383,11 @@ function updateTempoWarn() {
   const range = v.hi - v.lo >= 0.15 ? `va entre ${bpmTxt(v.lo)} y ${bpmTxt(v.hi)} BPM` : 'se acelera y se frena de a poco';
   warn.classList.toggle('hidden', !v.variable); chip.classList.toggle('hidden', !v.variable);
   if (!v.variable) return;
-  warn.textContent = `«${t.info.title}» tiene BPM variable: ${range} y una grilla fija se llega a correr unos ${Math.round(v.drift_ms)} ms. `
-    + 'Marca el 1 cerca de la parte que vas a usar (por ejemplo la intro) y revisa con 🔔 Clic; más lejos de ese punto los beats pueden no calzar.';
-  chip.textContent = v.hi - v.lo >= 0.15 ? `⚠ BPM variable ${bpmTxt(v.lo)}–${bpmTxt(v.hi)}` : '⚠ BPM variable';
-  chip.title = warn.textContent;
+  const msg = `«${t.info.title}» tiene BPM variable: ${range} y una grilla fija se llega a correr unos ${Math.round(v.drift_ms)} ms. `
+    + 'Marca el 1 cerca de la parte que vas a usar (por ejemplo la intro) y escúchala ahí; más lejos de ese punto los beats pueden no calzar.';
+  warn.innerHTML = `${ic('alert', 15)}<span>${esc(msg)}</span>`;
+  chip.innerHTML = `${ic('alert', 13)} ${v.hi - v.lo >= 0.15 ? `BPM variable ${bpmTxt(v.lo)}–${bpmTxt(v.hi)}` : 'BPM variable'}`;
+  chip.title = msg;
 }
 
 // ------------------------------------------------------------------ grilla manual
@@ -1361,6 +1401,7 @@ function updateGridBar() {
   const rb = $('#grid-rb'), info = T(S.srcTid).info;
   rb.classList.toggle('hidden', !info.rb_available);
   rb.classList.toggle('on', g.source === 'rekordbox');
+  $('#grid-auto').classList.toggle('on', g.source === 'auto');
   updateTempoWarn();
 }
 const srcTime = () => (player.isPlaying('src') ? player.time() : S.cursor);
@@ -1393,9 +1434,6 @@ async function gridOp(op, value = 0, opts = {}) {
 }
 $('#bpm-half').onclick = () => gridOp('mult', 0.5);
 $('#bpm-double').onclick = () => gridOp('mult', 2);
-$('#shift-l').onclick = () => gridOp('shift', -1);
-$('#shift-r').onclick = () => gridOp('shift', 1);
-$$('[data-nudge]').forEach(b => b.onclick = () => gridOp('nudge', +b.dataset.nudge));
 $('#grid-bpm').onchange = e => gridOp('bpm', +e.target.value);
 // Como en rekordbox: marca el «1» justo donde está la línea. En pausa queda exacto; si está sonando,
 // se descuenta la latencia de salida y se ajusta al golpe más cercano (±40 ms) para corregir el dedo.
@@ -1407,7 +1445,6 @@ function markOne(op) {
   return gridOp(op, S.cursor, { snap: false });
 }
 $('#grid-here').onclick = () => markOne('downbeat');
-$('#grid-second').onclick = () => markOne('second');
 // mover la línea fino con las flechas (en pausa) para dejarla justo al comienzo del bombo
 function nudgeCursor(dt) {
   const d = T(S.srcTid)?.info.duration; if (!d || player.isPlaying('src')) return;
@@ -1415,48 +1452,6 @@ function nudgeCursor(dt) {
 }
 $('#grid-auto').onclick = () => gridOp('auto');
 $('#grid-rb').onclick = () => gridOp('rekordbox');
-
-// ------------------------------------------------------------------ metrónomo (clic en cada beat)
-const metro = { on: false, until: null, src: null };
-$('#metro').onclick = () => { metro.on = !metro.on; metro.until = null; $('#metro').classList.toggle('on', metro.on); };
-function clickAt(t, down) {
-  const ctx = player.ctx, o = ctx.createOscillator(), g = ctx.createGain();
-  o.frequency.value = down ? 1760 : 1100;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(down ? 0.5 : 0.3, t + 0.002);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-  o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + 0.05);
-}
-function beatsBetween(owner, s0, s1) {  // beats (tiempo de la canción/resultado) en [s0, s1)
-  const out = [];
-  if (owner === 'src') {
-    const g = T(S.srcTid).info.grid;
-    for (let k = Math.ceil((s0 - g.g0) / g.beat); g.g0 + k * g.beat < s1; k++) out.push([g.g0 + k * g.beat, ((k % 4) + 4) % 4 === 0]);
-  } else if (owner === 'prev' && S.prev) {
-    const b = S.prev.beats, n = b.length, d = n > 1 ? b[n - 1] - b[n - 2] : 0.6;
-    for (let i = 0; i < n + 64; i++) {
-      const t = i < n ? b[i] : b[n - 1] + (i - n + 1) * d;
-      if (t >= s1) break;
-      if (t >= s0) out.push([t, i % 4 === 0]);
-    }
-  }
-  return out;
-}
-setInterval(() => {
-  if (!metro.on || !player.src || !['src', 'prev'].includes(player.owner)) { metro.until = null; return; }
-  if (metro.src !== player.src) { metro.src = player.src; metro.until = null; }
-  const ctx = player.ctx, now = ctx.currentTime;
-  const u = x => player.offset + (x - player.startedAt);          // tiempo "desenrollado"
-  let u0 = Math.max(metro.until ?? u(now), u(now)), u1 = u(now + 0.25);
-  const lp = player.loop;
-  while (u0 < u1) {  // con loop, la canción salta del final al inicio del loop
-    let s0 = u0, segEnd = u1, base = 0;
-    if (lp && u0 >= lp[1]) { const L = lp[1] - lp[0]; const k = Math.floor((u0 - lp[0]) / L); base = k * L; s0 = u0 - base; }
-    if (lp) segEnd = Math.min(u1, lp[1] + base);
-    for (const [t, down] of beatsBetween(player.owner, s0, segEnd - base)) clickAt(player.startedAt + (t + base - player.offset), down);
-    u0 = segEnd;
-  }
-  metro.until = u1;
-}, 50);
 
 // búsqueda
 let searchTimer, results = [], active = -1;

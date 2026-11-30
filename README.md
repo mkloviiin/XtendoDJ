@@ -19,7 +19,7 @@ transposed into key, a slow-down repeat before bar 1, and a riser and impact whe
 
 ![Arrangement with blocks, layers and effects](docs/img/arreglo.png)
 
-The grid view below is zoomed in on the kicks, with a line on every beat and the metronome turned on.
+The grid view below is zoomed in on the kicks, with a line on every beat.
 
 ![Manual beat grid adjustment](docs/img/grilla.png)
 
@@ -90,13 +90,12 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
   right before the song comes in.
 
 ### Manual beat grid
-- A metronome plays over the song to check the grid, and also over the result preview.
 - If rekordbox has already analyzed a song, the app uses its beat grid the first time you open it, read
   straight from rekordbox's analysis files with no export needed. The "rekordbox" button brings it back at any
   time, and "Automática" switches to the app's own detection.
 - Mark the first beat of a bar as in rekordbox. Leave the playhead on the kick and press one button (or G), and
   the 1 lands exactly on the line. The arrow keys move the playhead in 10 ms or 1 ms steps.
-- Exact BPM from two distant downbeats, manual BPM, half and double tempo, and 2 ms or 10 ms nudges.
+- Exact BPM from two distant downbeats (Shift + G), manual BPM, and half or double tempo.
 - Songs with a variable tempo are detected and show a warning with their BPM range.
 
 ### Export
@@ -119,7 +118,7 @@ The grid view below is zoomed in on the kicks, with a line on every beat and the
 | Time-stretching, tempo ramps and pitch shifting | [Rubber Band](https://breakfastquay.com/rubberband/) through `pylibrb` |
 | Loudness (LUFS) | `pyloudnorm` |
 | Server | FastAPI and Uvicorn |
-| Interface | Plain HTML, CSS and JavaScript with no build step, and audio through the Web Audio API |
+| Interface | Plain HTML, CSS and JavaScript with no build step, audio through the Web Audio API, and a waveform colored by frequency band (lows, mids and highs) |
 
 The grid is modeled as a constant tempo. It is fitted to the detected beats with a robust regression,
 corrected when the detector switches between half-time and normal time, and then refined by measuring the
@@ -202,7 +201,8 @@ The interface is in Spanish. Button names appear below as they show in the app, 
    To add an outro, pick a "con outro" template or add blocks to the Outro section. When an outro exists,
    the "Sugerida" (suggested) song button ends the song where the drums stop, so the outro comes in clean.
 4. Each block has a play button that loops it at the result tempo.
-5. Click "Generar vista previa" (generate preview) to hear everything, then "Exportar".
+5. Click "Generar vista previa" (generate preview) to hear everything, then "Exportar". With "Automática"
+   checked, the preview is generated again a moment after each change and keeps playing from the same point.
 
 The first time you open a song, a short three-step guide explains the screen. The "Guía" button in the top bar
 shows it again.
@@ -269,15 +269,15 @@ detected points (intro loop, outro loop and chorus) and adapt to each song.
 
 ### Adjusting the beat grid
 
-1. Turn on **Clic** and play the song. A click sounds on every beat, with a higher pitch on the first beat of each bar.
-2. If the click does not line up with the kicks, pause on a kick that is the first beat of a bar. Click on
-   the waveform to place the playhead and fine-tune it with the arrow keys (10 ms, or 1 ms with Shift).
+1. Play the song with the button at the start of the grid bar (or Space) and watch the bar lines against
+   the kicks.
+2. If they do not line up, pause on a kick that is the first beat of a bar. Click on the waveform to place
+   the playhead and fine-tune it with the arrow keys (10 ms, or 1 ms with Shift).
 3. Press **Marcar el 1** ("mark the 1") or the G key. The 1 lands exactly on the playhead. If you press it
    while the song is playing, it snaps to the nearest kick to make up for the timing of your finger.
 4. For an exact BPM, leave the playhead on another first beat far away (32 to 64 bars later) and press
-   **Otro 1 → BPM exacto** (another 1, exact BPM) or Shift + G.
-5. You can also type the BPM, halve or double it, nudge the grid by 2 or 10 ms, move the first beat by one
-   beat, or go back to the automatic grid.
+   Shift + G.
+5. You can also type the BPM, halve or double it, use the rekordbox grid or go back to the automatic one.
 
 Ctrl and the mouse wheel zoom into the waveform and show a line on every beat. Your arrangement is kept when
 you adjust the grid.
@@ -400,3 +400,4 @@ with its source code.
 - [FFmpeg](https://ffmpeg.org/), distributed through [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg).
 - [FastAPI](https://fastapi.tiangolo.com/) and [Uvicorn](https://www.uvicorn.org/), MIT and BSD licenses.
 - [pyloudnorm](https://github.com/csteinmetz1/pyloudnorm), MIT license.
+- [Barlow](https://github.com/jpt/barlow) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) fonts, included in `static/fonts`, SIL Open Font License 1.1.

@@ -2,11 +2,11 @@
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-export const STEMS = [['vocals', 'Voz', '#ff5d8f'], ['drums', 'Batería', '#ffb020'], ['bass', 'Bajo', '#4da3ff'], ['other', 'Otros', '#5ee08f']];
+export const STEMS = [['vocals', 'Voz', '#efe6d2'], ['drums', 'Batería', '#ffb02e'], ['bass', 'Bajo', '#e2462e'], ['other', 'Otros', '#8f8f98']];
 export const ROLES = ['intro', 'song', 'outro'];
-export const ROLE_COLOR = { intro: '#2dd4bf', song: '#818cf8', outro: '#f472b6', layer: '#fbbf24', fx: '#a78bfa' };
+export const ROLE_COLOR = { intro: '#ff6a13', song: '#d6d6da', outro: '#8fb3d9', layer: '#ffb02e', fx: '#e2462e' };
 export const ROLE_NAME = { intro: 'Intro', song: 'Canción', outro: 'Outro' };
-export const SECTION_COLOR = { Coro: '#ff5d8f', Verso: '#4da3ff', Intro: '#2dd4bf', Outro: '#2dd4bf', Break: '#8b98a8', Instrumental: '#5ee08f', 'Canción': '#818cf8' };
+export const SECTION_COLOR = { Coro: '#ff6a13', Verso: '#8f8f98', Intro: '#d6d6da', Outro: '#d6d6da', Break: '#6b6b74', Instrumental: '#ffb02e', 'Canción': '#d6d6da' };
 export const FILTERS = [['none', 'Sin filtro'], ['lp_open', 'Se abre (low-pass ↗)'], ['lp_close', 'Se cierra (low-pass ↘)'], ['hp_open', 'Entran los graves'], ['hp_close', 'Se van los graves (high-pass ↗)'], ['bp_close', 'Teléfono (quedan los medios)'], ['bass_kill', 'Quitar graves de golpe']];
 export const FILTER_OPENING = ['lp_open', 'hp_open'];   // actúan al comienzo del bloque; los demás, al final
 export const FILTER_Q = [[0.707, 'Sin resonancia'], [1.8, 'Resonancia media'], [3.5, 'Resonancia fuerte']];
