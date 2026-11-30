@@ -63,7 +63,7 @@ export class Timeline {
     Object.assign(this, model);
     const assign = kind => {
       const rows = [];
-      for (const it of this.items.filter(i => i.kind === kind).sort((a, b) => a.t0 - b.t0)) {
+      for (const it of this.items.filter(i => (i.lane || i.kind) === kind).sort((a, b) => a.t0 - b.t0)) {
         let r = rows.findIndex(end => end <= it.t0 + 1e-3);
         if (r < 0) { r = rows.length; rows.push(0); }
         rows[r] = it.t1; it.row = r;
@@ -83,7 +83,7 @@ export class Timeline {
     let y, h;
     if (isIO(it)) [y, h] = L.io;
     else if (it.kind === 'main') [y, h] = L.main;
-    else if (it.kind === 'layer') { y = L.layer[0] + it.row * LANE.layerRow; h = LANE.layerRow - 2; }
+    else if ((it.lane || it.kind) === 'layer') { y = L.layer[0] + it.row * LANE.layerRow; h = LANE.layerRow - 2; }
     else { y = L.fx[0] + it.row * LANE.fxRow; h = LANE.fxRow - 2; }
     let t0 = it.t0, t1 = it.t1;
     const d = this.drag && this.drag.item === it ? this.drag : null;
@@ -192,24 +192,25 @@ export class Timeline {
     let step = 1; while (avgBarPx * step < 5) step *= 2;
     c.font = '10px "JetBrains Mono", ui-monospace, monospace'; c.textBaseline = 'top';
     const b0 = Math.max(0, Math.floor(tm.beatAt(this.xToT(0)) / 4) - 1), b1 = Math.ceil(tm.beatAt(this.xToT(W)) / 4) + 1;
-    for (let n = b0; n <= b1; n++) {
-      const mid = n % 4 === 0, major = n % 16 === 0;
-      if (n % step && !mid) continue;
-      const x = Math.round(this.tToX(tm.time(n * 4))) + .5;
-      c.strokeStyle = major ? '#ffffff40' : mid ? '#ffffff1e' : '#ffffff0c';
-      c.beginPath(); c.moveTo(x, LANE.ruler - (mid ? 8 : 4)); c.lineTo(x, H); c.stroke();
-      if (n % lab === 0) { c.fillStyle = major ? '#d6d6da' : '#8f8f98'; c.fillText(String(n + 1), x + 3, 4); }
-    }
-    // beats (y subdivisiones del snap) cuando hay zoom suficiente
-    const beatPx = avgBarPx / 4, sub = snapStep() && snapStep() < 1 ? snapStep() : 1;
-    if (beatPx >= 10) {
+    // beats (y subdivisiones del snap) cuando hay zoom suficiente: grises y finos
+    const beatPx = avgBarPx / 4, sub = snapStep() && snapStep() < 1 ? snapStep() : 1, zoomed = beatPx >= 10;
+    if (zoomed) {
       const k0 = b0 * 4, k1 = b1 * 4, d = beatPx * sub >= 8 ? sub : 1;
       for (let k = k0; k <= k1; k += d) {
         if (Math.abs(k % 4) < 1e-9) continue;
         const x = Math.round(this.tToX(tm.time(k))) + .5, onBeat = Math.abs(k - Math.round(k)) < 1e-9;
-        c.strokeStyle = onBeat ? '#ffffff10' : '#ffffff07';
+        c.strokeStyle = onBeat ? '#ffffff1a' : '#ffffff0b';
         c.beginPath(); c.moveTo(x, LANE.ruler - (onBeat ? 3 : 1)); c.lineTo(x, H); c.stroke();
       }
+    }
+    // compases: naranja, más gruesos los de cada 4 y 16 (o todos, con zoom)
+    for (let n = b0; n <= b1; n++) {
+      const mid = n % 4 === 0, major = n % 16 === 0;
+      if (n % step && !mid) continue;
+      const x = Math.round(this.tToX(tm.time(n * 4)));
+      const [col, w] = major ? ['#ff7a24cc', 2] : zoomed ? ['#ff6a13aa', 1.5] : mid ? ['#ff6a1370', 1.5] : ['#ff6a1333', 1];
+      c.fillStyle = col; c.fillRect(x - w / 2, LANE.ruler - (mid ? 8 : 4), w, H);
+      if (n % lab === 0) { c.fillStyle = major ? '#ededee' : '#a5a5ad'; c.fillText(String(n + 1), x + 4, 4); }
     }
     // cambios de tempo
     let lastBpm = null, lastX = -999;

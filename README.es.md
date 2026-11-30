@@ -1,3 +1,5 @@
+![XtendoDJ, versiones extended, mashups y edits](docs/img/logo.png)
+
 # XtendoDJ
 
 [Read in English](README.md)
@@ -46,6 +48,8 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 - La línea de tiempo del resultado tiene carriles Intro / Outro, Canción, Capas y FX. Todos los bloques se arrastran, y con
   doble clic se estiran o acortan desde sus bordes, como en un DAW. Arrastrar un bloque principal cambia su
   orden.
+- Debajo de la línea de tiempo hay cuatro cuadros de la misma altura, Intro / Outro, Canción, Capas y Efectos.
+  Cuando un cuadro se llena de bloques se recorre con su propia barra, así la página no crece.
 - Un selector de Snap, como en un DAW, define cómo se mueven y estiran los bloques, capas, efectos y la
   selección sobre la onda (compás, medio compás, beat, medio beat, semicorchea o libre). Con Alt apretado se
   mueven libres por un momento, y cualquier posición o largo también se puede escribir con decimales.
@@ -69,12 +73,19 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   justo en el bloque siguiente, y la versión que acelera hace lo inverso. Se agrega con "+ Bloque" en la Intro
   (o en la Outro). Al acortar el bloque la curva se mantiene y se corta, así un frenado de dos compases puede
   terminar al primero. También acepta reverb, eco y filtro como cualquier otro bloque.
-- Remate de bombo. El bombo hace un patrón que se va llenando y remata fuerte en el compás elegido, por
-  ejemplo el coro. Hay 10 patrones, desde dembows que se llenan y negras que pasan a semicorcheas hasta
-  tresillos y un ritardando. El remate dura desde un cuarto de compás hasta cuatro compases y el final queda
-  igual con cualquier largo. El bombo sale de la batería de la canción o de tus samples y lleva más ataque.
-  Por defecto solo se corta la batería de la canción mientras suena, y se pueden dejar la caja y los hi-hats
-  debajo para que no quede vacío.
+- Remates de batería, que se agregan desde el cuadro Capas con "+ Remate". Un patrón se va llenando y remata
+  fuerte en el compás elegido, por ejemplo el coro. Hay cinco tipos, típicos del reggaetón.
+  - Bombo, con 10 patrones, desde dembows que se llenan y negras que pasan a semicorcheas hasta tresillos y
+    un ritardando.
+  - Redoble de caja, la caja de la canción acelerando de corcheas a semicorcheas y fusas.
+  - Dembow completo, el bombo y la caja de la canción tocando un dembow que se va llenando.
+  - Hi-hats, rollos rápidos al estilo del reggaetón nuevo y el trap latino.
+  - Timbales, el redoble de timbal old school, sintetizado o con un sample de tu pack.
+
+  Los sonidos salen de la batería de la misma canción (la app encuentra su bombo, su caja y su hi-hat) o de
+  tus samples. Un remate dura desde un cuarto de compás hasta cuatro compases y el final queda igual con
+  cualquier largo. Por defecto se corta la batería de la canción mientras suena (salvo con hi-hats), y se
+  pueden dejar la caja y los hi-hats debajo para que no quede vacío.
 
 ### Tempo y tono
 - Cambio del BPM de todo el resultado manteniendo el tono (Rubber Band).
@@ -234,7 +245,7 @@ la capa del coro en la línea de tiempo, elegir otra parte con "Usar selección"
 
 ### Mashup
 
-1. Presiona **+ Agregar capa** en el panel Capas.
+1. Presiona **+ Capa** en el cuadro Capas.
 2. En el paso 1, usa "Buscar otra canción…" y elígela. Se analiza y queda agregada al proyecto.
 3. Elige la parte (el coro se detecta solo), qué suena (normalmente solo la voz) y dónde va. El asistente
    muestra cómo se va a ajustar la capa, por ejemplo "de 118 a 95 BPM" y una transposición a un tono
@@ -250,8 +261,9 @@ bloque de la siguiente canción.
 
 ### Efectos de sonido
 
-Presiona **+ Agregar efecto** en el panel Efectos. La ventana tiene tres pestañas, Transiciones, Generados y
-Mi pack (tus propios samples), y todos los sonidos se pueden escuchar antes. En "Dónde va" eliges el momento
+Presiona **+ Efecto** en el cuadro Efectos. La ventana tiene dos pestañas, Generados y Mi pack (tus propios
+samples), y todos los sonidos se pueden escuchar antes. Los remates de batería abren la misma ventana desde
+**+ Remate** en el cuadro Capas. En "Dónde va" eliges el momento
 (inicio de la canción, cuando entra la canción después de la intro, el coro o el cursor de la línea de tiempo)
 y si el efecto termina justo ahí, para que suene antes, o empieza ahí. La tarjeta del efecto también tiene un
 botón "Antes de la canción".

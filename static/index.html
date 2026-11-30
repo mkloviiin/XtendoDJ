@@ -4,12 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>XtendoDJ</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0a0b'/%3E%3Cpath d='M5 16h3M10 10v12M14 6v20M18 11v10M22 8v16M26 14v4' stroke='%23ff6a13' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <div class="brand">XTENDO<b>DJ</b></div>
+  <div class="brand" aria-label="XtendoDJ">
+    <svg class="brand-ico" aria-hidden="true" width="30" height="30" viewBox="0 0 240 240"><rect width="240" height="240" rx="60" fill="#18181B"/><rect x="36" y="56" width="80" height="40" rx="6" fill="#4A4A54"/><rect x="36" y="104" width="168" height="40" rx="6" fill="#FF6A13"/><rect x="36" y="152" width="112" height="40" rx="6" fill="#4A4A54"/></svg>
+    <span><b>X</b>TENDO<b>DJ</b></span>
+  </div>
   <div class="search">
     <svg class="ico" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input id="q" placeholder="Buscar en tu música" aria-label="Buscar canción" autocomplete="off" spellcheck="false">
@@ -23,6 +26,7 @@
 
 <main>
   <section id="empty" class="empty">
+    <img class="empty-logo" src="/static/logo.svg" width="112" height="112" alt="">
     <h1>Crea versiones extended, edits y mashups para tus sets</h1>
     <p>Busca una canción arriba, ábrela desde tu PC o <b>arrástrala a esta ventana</b>.</p>
     <ol>
@@ -123,12 +127,19 @@
       </div>
 
       <div class="arr">
-        <div class="section" data-sec="intro">
-          <div class="sec-head"><h3><i class="dot intro"></i>Intro</h3><span class="muted small sec-sum"></span>
-            <button class="btn small plus" data-addblk="intro" title="Agregar un bloque a la intro">+ Bloque</button></div>
-          <div class="blocks"></div>
+        <div class="panel io">
+          <div class="section sub" data-sec="intro">
+            <div class="sec-head"><h3><i class="dot intro"></i>Intro</h3><span class="muted small sec-sum"></span>
+              <button class="btn small plus" data-addblk="intro" title="Agregar un bloque a la intro">+ Bloque</button></div>
+            <div class="blocks"></div>
+          </div>
+          <div class="section sub" data-sec="outro">
+            <div class="sec-head"><h3><i class="dot outro"></i>Outro</h3><span class="muted small sec-sum"></span>
+              <button class="btn small plus" data-addblk="outro" title="Agregar un bloque a la outro">+ Bloque</button></div>
+            <div class="blocks"></div>
+          </div>
         </div>
-        <div class="section" data-sec="song">
+        <div class="panel section" data-sec="song">
           <div class="sec-head"><h3><i class="dot song"></i>Canción</h3><span class="muted small sec-sum"></span>
             <button class="btn small plus" data-addblk="song" title="Agregar una parte a la canción">+ Bloque</button></div>
           <div class="songtools">
@@ -138,22 +149,15 @@
           </div>
           <div class="blocks"></div>
         </div>
-        <div class="section" data-sec="outro">
-          <div class="sec-head"><h3><i class="dot outro"></i>Outro</h3><span class="muted small sec-sum"></span>
-            <button class="btn small plus" data-addblk="outro" title="Agregar un bloque a la outro">+ Bloque</button></div>
-          <div class="blocks"></div>
-        </div>
-      </div>
-
-      <div class="arr2">
-        <div class="section" data-sec="layers">
+        <div class="panel section" data-sec="layers">
           <div class="sec-head"><h3><i class="dot layer"></i>Capas</h3>
-            <button class="btn small plus" id="add-layer" title="Una capa suena encima del arreglo (acapella, mashup)">+ Agregar capa</button></div>
+            <button class="btn small plus" id="add-layer" title="Una capa suena encima del arreglo (acapella, mashup)">+ Capa</button>
+            <button class="btn small plus plus2" id="add-fill" title="Bombo, caja, dembow, hi-hats o timbales que se van llenando y rematan en el punto elegido">+ Remate</button></div>
           <div class="blocks"></div>
         </div>
-        <div class="section" data-sec="fx">
+        <div class="panel section" data-sec="fx">
           <div class="sec-head"><h3><i class="dot fx"></i>Efectos</h3>
-            <button class="btn small plus" id="add-fx" title="Transiciones, risers, impactos o sonidos de tu pack">+ Agregar efecto</button></div>
+            <button class="btn small plus" id="add-fx" title="Risers, impactos o sonidos de tu pack">+ Efecto</button></div>
           <div class="blocks"></div>
         </div>
       </div>
@@ -181,13 +185,13 @@
 
 <!-- agregar efecto -->
 <dialog id="fx-dlg" class="wizard">
-  <div class="dlg-head"><h2>Agregar efecto</h2><button class="icon" data-close aria-label="Cerrar"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-  <div class="tabs">
-    <button class="tab-btn on" data-tab="trans">Transiciones</button>
+  <div class="dlg-head"><h2 id="fx-title">Agregar efecto</h2><button class="icon" data-close aria-label="Cerrar"><svg class="ico" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="tabs" id="fx-tabs">
+    <button class="tab-btn on" data-tab="trans">Remates</button>
     <button class="tab-btn" data-tab="gen">Generados</button>
     <button class="tab-btn" data-tab="pack">Mi pack</button>
   </div>
-  <div class="tabpane" data-pane="trans"><p class="muted small">Entradas y remates para transicionar o marcar la llegada de una parte.</p><div class="fxopts" id="fx-trans"></div></div>
+  <div class="tabpane" data-pane="trans"><p class="muted small">Batería que se va llenando y cae fuerte en el punto elegido. Mientras suena, por defecto se corta la batería de la canción.</p><div class="fxopts" id="fx-trans"></div></div>
   <div class="tabpane hidden" data-pane="gen"><p class="muted small">Efectos creados al tempo del arreglo.</p><div class="fxopts" id="fx-gen"></div></div>
   <div class="tabpane hidden" data-pane="pack">
     <input id="fx-q" placeholder="Buscar en tu pack de efectos…" spellcheck="false">

@@ -124,17 +124,10 @@ export class WaveView {
       let lab = 1; while (barPx * lab < 34) lab *= 2;
       const n0 = Math.floor((this.xToT(0) - g.g0) / g.bar) - 1, n1 = Math.ceil((this.xToT(W) - g.g0) / g.bar) + 1;
       c.font = '10px "JetBrains Mono", ui-monospace, monospace'; c.textBaseline = 'top';
-      for (let n = Math.max(n0, g.first_bar); n <= Math.min(n1, g.n_bars); n++) {
-        const major = n % 16 === 0, mid = n % 4 === 0;
-        if (n % step && !mid) continue;
-        const x = Math.round(this.tToX(this.barT(n))) + 0.5;
-        c.strokeStyle = major ? '#ffffff40' : mid ? '#ffffff20' : '#ffffff0c';
-        c.beginPath(); c.moveTo(x, top - (mid ? 8 : 4)); c.lineTo(x, top); c.moveTo(x, waveTop); c.lineTo(x, H); c.stroke();
-        if (n % lab === 0) { c.fillStyle = major ? '#d6d6da' : '#8f8f98'; c.fillText(String(n + 1), x + 3, 4); }
-      }
-      // líneas de cada beat (con zoom), para ver si los golpes calzan con la grilla
-      if (g.beat * this.pps >= 10) {
-        c.strokeStyle = '#ff6a1366';
+      // líneas de beat (con zoom): grises y finas, por debajo de la onda
+      const zoomed = g.beat * this.pps >= 10;
+      if (zoomed) {
+        c.strokeStyle = '#ffffff24'; c.lineWidth = 1;
         c.beginPath();
         for (let n = Math.max(n0, g.first_bar); n <= Math.min(n1, g.n_bars); n++) {
           for (let k = 1; k < 4; k++) {
@@ -143,6 +136,18 @@ export class WaveView {
           }
         }
         c.stroke();
+      }
+      // compases: naranja y más gruesos (se repasan encima de la onda más abajo)
+      this.barLines = [];
+      for (let n = Math.max(n0, g.first_bar); n <= Math.min(n1, g.n_bars); n++) {
+        const major = n % 16 === 0, mid = n % 4 === 0;
+        if (n % step && !mid) continue;
+        const x = Math.round(this.tToX(this.barT(n)));
+        const st = zoomed || major ? ['#ff7a24', 2] : mid ? ['#ff6a13aa', 1.5] : ['#ff6a1350', 1];
+        if (zoomed || mid) this.barLines.push([x, st]);
+        else { c.fillStyle = st[0]; c.fillRect(x - st[1] / 2, waveTop, st[1], H - waveTop); }   // los demás, debajo de la onda
+        c.fillStyle = st[0]; c.fillRect(x - st[1] / 2, top - (mid || zoomed ? 8 : 4), st[1], (mid || zoomed ? 8 : 4));
+        if (n % lab === 0) { c.fillStyle = major ? '#ededee' : '#a5a5ad'; c.fillText(String(n + 1), x + 4, 4); }
       }
       if (g.manual && g.anchor != null) {  // el «1» fijado a mano
         const x = this.tToX(g.anchor);
@@ -174,6 +179,8 @@ export class WaveView {
       c.fillStyle = '#d6d6da'; c.fillText(lab, 15, y + 11.5);
       y += o.laneH + 2;
     }
+    // líneas de compás encima de la onda (como en rekordbox), para que siempre se vean
+    for (const [x, [col, w]] of this.barLines || []) { c.fillStyle = col; c.fillRect(x - w / 2, waveTop, w, H - waveTop); }
     if (this.playhead != null) {
       const x = Math.round(this.tToX(this.playhead));
       c.fillStyle = '#ffffff'; c.fillRect(x, 0, 1.5, H);

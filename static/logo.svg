@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="XtendoDJ: clips en una línea de tiempo, uno se alarga más allá de los demás">
+  <rect width="240" height="240" rx="56" fill="#18181B"/>
+  <rect x="36" y="68" width="64" height="28" rx="4" fill="#3A3A42"/>
+  <rect x="108" y="68" width="44" height="28" rx="4" fill="#3A3A42"/>
+  <rect x="36" y="106" width="44" height="28" rx="4" fill="#F5F5F2"/>
+  <rect x="88" y="106" width="116" height="28" rx="4" fill="#FF6A13"/>
+  <rect x="36" y="144" width="88" height="28" rx="4" fill="#3A3A42"/>
+  <rect x="132" y="144" width="28" height="28" rx="4" fill="#3A3A42"/>
+  <line x1="166" y1="54" x2="166" y2="186" stroke="#F5F5F2" stroke-width="4" stroke-linecap="round"/>
+  <polygon points="158,50 174,50 166,60" fill="#F5F5F2"/>
+</svg>

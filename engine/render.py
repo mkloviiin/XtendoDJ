@@ -337,6 +337,63 @@ def kick_hit(f, beat_len):
     return dsp.lowpass(best[1], 9000)   # quita el brillo de platillos sin apagar el «click» del bombo
 
 
+def _best_hit(t, base_bar, n, score, steps=64):
+    """Golpe de la batería de la canción con mejor `score`, buscando en cada semicorchea de 4 compases
+    desde `base_bar` (ajustado al inicio exacto del golpe)."""
+    g = t.grid
+    best = None
+    for k in range(steps):
+        ts = t.snap_onset(g["g0"] + base_bar * g["bar"] + k * g["beat"] / 4, win=0.02)
+        a = max(0, int(ts * SR))
+        seg = t.get("drums", a, min(t.n, a + n))
+        if seg.shape[1] < n // 2:
+            continue
+        s = score(seg)
+        if best is None or s > best[0]:
+            best = (s, seg)
+    return best
+
+
+_rms = lambda x: float(np.sqrt(np.mean(x ** 2)) + 1e-9)
+
+
+def fill_hits(f, beat_len):
+    """Sonidos del remate según el instrumento: de la batería de la canción, de un sample del pack o
+    sintetizados (timbales, o hi-hats si la canción no tiene)."""
+    inst = f.get("inst") or "kick"
+    if inst == "kick":
+        return {"kick": kick_hit(f, beat_len)}
+    if inst == "timbal":
+        if f.get("src") == "sample" and f.get("path"):
+            s = load_sample(f["path"])[:, :int(beat_len * 0.6)].copy()
+            return {"thi": s, "tlo": s, "kick": kick_hit({**f, "src": "song"}, beat_len) if f.get("tid") else s}
+        hits = {"thi": dsp.synth_timbal(True), "tlo": dsp.synth_timbal(False)}
+        if f.get("tid"):
+            hits["kick"] = kick_hit({**f, "src": "song"}, beat_len)
+        return hits
+    src_sample = f.get("src") == "sample" and f.get("path")
+    t = store.get(f["tid"]) if f.get("tid") else None
+    base = f.get("bar")
+    base = (t.suggest["intro_loop"]["start"] if t else 0) if base is None else float(base)
+    hits = {"kick": kick_hit({**f, "src": "song"}, beat_len) if t else None}
+    if inst in ("snare", "dembow"):
+        if src_sample:
+            hits["snare"] = load_sample(f["path"])[:, :int(beat_len * 0.5)].copy()
+        else:   # la caja: mucho medio-agudo y poco grave (no el bombo)
+            b = _best_hit(t, base, int(beat_len * 0.45),
+                          lambda s: _rms(dsp.highpass(s, 1500)) * (_rms(dsp.highpass(s, 1500)) / _rms(dsp.lowpass(s, 120))) ** 0.5)
+            hits["snare"] = dsp.highpass(b[1], 120) if b else dsp.synth_hat()
+    if inst == "hats":
+        if src_sample:
+            hits["hat"] = load_sample(f["path"])[:, :int(beat_len * 0.25)].copy()
+        else:   # el hi-hat: casi solo agudos
+            b = _best_hit(t, base, int(beat_len * 0.2),
+                          lambda s: _rms(dsp.highpass(s, 6000)) * (_rms(dsp.highpass(s, 6000)) / _rms(dsp.lowpass(s, 1500))) ** 0.5)
+            ok = b is not None and _rms(dsp.highpass(b[1], 6000)) > 0.004
+            hits["hat"] = dsp.highpass(b[1], 3000) if ok else dsp.synth_hat()
+    return {k: v for k, v in hits.items() if v is not None}
+
+
 DUCK_MODES = {  # qué se silencia mientras suena el remate de bombo
     "none": None,
     "drums": frozenset({"drums"}),
@@ -357,7 +414,7 @@ def fill_bars(f):
     ln = f.get("length")
     if ln:
         return float(min(4.0, max(0.25, round(float(ln) * 4) / 4)))
-    return dsp.kick_pattern(f.get("pattern"))["len"] / 4
+    return dsp.fill_pattern(f.get("inst") or "kick", f.get("pattern"))["len"] / 4
 
 
 def _render_fx(f, starts, tm):
@@ -370,7 +427,8 @@ def _render_fx(f, starts, tm):
     elif kind == "kickfill":  # el remate cae en el punto elegido; el patrón suena antes
         bpm = tm.bpm[int(np.clip(np.floor(beat) - 1, 0, len(tm.bpm) - 1))] if beat > 0 else tm.bpm[0]
         beat_len = 60.0 / bpm * SR
-        x, roff = dsp.gen_kickfill(kick_hit(f, beat_len), beat_len, f.get("pattern") or dsp.DEFAULT_KICK, fill_bars(f) * 4)
+        inst = f.get("inst") or "kick"
+        x, roff = dsp.gen_fill(fill_hits(f, beat_len), beat_len, inst, f.get("pattern"), fill_bars(f) * 4)
         anchor = int(round(beat * 60.0 / tm.bpm[0] * SR)) if beat <= 0 else int(round(tm.sample(beat)))
         pos = anchor - roff
         align = "start"

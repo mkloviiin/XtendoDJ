@@ -1,3 +1,5 @@
+![XtendoDJ, extended versions, mashups and edits](docs/img/logo.png)
+
 # XtendoDJ
 
 [Leer en español](README.es.md)
@@ -44,6 +46,8 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
 - A structure editor splits the song into sections so you can remove, repeat or reorder parts.
 - The output timeline has Intro / Outro, Song, Layers and FX lanes. Every block can be dragged, and a double-click lets you
   resize it from its edges, as in a DAW. Dragging a main block changes its order.
+- Below the timeline there are four panels of the same height, Intro / Outro, Song, Layers and Effects. When a
+  panel fills up with blocks it scrolls on its own, so the page stays the same size.
 - A Snap selector, as in a DAW, sets how blocks, layers, effects and the waveform selection move and resize
   (bar, half bar, beat, half beat, sixteenth or free). Holding Alt moves freely for a moment, and any position
   or length can also be typed with decimals.
@@ -67,11 +71,18 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
   next block, and a speed-up version does the opposite. Add it with "+ Bloque" in the Intro (or the Outro).
   Shortening the block keeps the curve and cuts it, so a two-bar slow-down can stop after one bar. It also takes
   reverb, echo and a filter like any other block.
-- Kick fill. The kick plays a pattern that fills up and lands hard on the chosen bar, for example the chorus.
-  There are 10 patterns, from dembow fills and quarter notes into sixteenths to triplets and a ritardando.
-  The fill lasts from a quarter bar up to four bars, and the ending stays the same at any length. The kick is
-  taken from the song's drums or from your own samples and gets extra attack. By default only the song's drums
-  are muted while the fill plays, and you can keep the snare and hi-hats underneath so it never sounds empty.
+- Drum fills, added from the Layers panel with "+ Remate". A pattern fills up and lands hard on the chosen bar,
+  for example the chorus. There are five kinds, typical of reggaeton.
+  - Kick, with 10 patterns, from dembow fills and quarter notes into sixteenths to triplets and a ritardando.
+  - Snare roll, the song's snare speeding up from eighths to sixteenths and thirty-seconds.
+  - Full dembow, the song's kick and snare playing a dembow that fills up.
+  - Hi-hats, fast rolls in the style of newer reggaeton and Latin trap.
+  - Timbales, the old-school timbal roll, synthesized or from a sample of your pack.
+
+  The sounds come from the song's own drums (the app finds its kick, snare and hi-hat) or from your samples. A
+  fill lasts from a quarter bar up to four bars, and the ending stays the same at any length. By default the
+  song's drums are muted while it plays (except under hi-hats), and you can keep the snare and hi-hats
+  underneath so it never sounds empty.
 
 ### Tempo and key
 - Change the BPM of the whole result while keeping the key (Rubber Band).
@@ -231,7 +242,7 @@ change the effect under "Espacio" (space) in "Efectos y tono" (effects and key).
 
 ### Mashups
 
-1. Click **+ Agregar capa** (add layer) in the Layers panel.
+1. Click **+ Capa** (add layer) in the Layers panel.
 2. In step 1, click "Buscar otra canción…" (find another song) and pick it. It is analyzed and added to the project.
 3. Choose the part (the chorus is detected automatically), what plays (usually vocals only) and where it goes.
    The assistant shows how the layer will be adjusted, for example "from 118 to 95 BPM" and a transposition
@@ -246,8 +257,9 @@ Add a block to the outro (a drum loop, for example), open "Efectos y tono", enab
 
 ### Sound effects
 
-Click **+ Agregar efecto** (add effect) in the Effects panel. The window has three tabs, Transiciones
-(transitions), Generados (generated) and Mi pack (your own samples), and every sound can be previewed.
+Click **+ Efecto** in the Effects panel. The window has two tabs, Generados (generated) and Mi pack (your own
+samples), and every sound can be previewed. Drum fills open the same window from **+ Remate** in the Layers
+panel.
 Under "Dónde va" (where it goes) you choose the moment (start of the song, where the song comes in after the
 intro, the chorus or the timeline cursor) and whether the effect ends right there, so it plays before, or starts
 there. The effect card also has an "Antes de la canción" (before the song) button.

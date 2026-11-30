@@ -24,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from engine import audio, music, rekordbox, store, templates
-from engine.dsp import DEFAULT_KICK, GENERATED, KICK_PATTERNS, peaks
+from engine.dsp import DEFAULT_KICK, FILL_DEFAULT_DUCK, FILLS, GENERATED, KICK_PATTERNS, fill_pattern, peaks
 from engine.render import ROLE_NAMES, ROLES, render
 
 ROOT = Path(__file__).resolve().parent
@@ -119,6 +119,7 @@ class Fx(BaseModel):
     pattern: Optional[str] = None          # remate de bombo: patrón (ver dsp.KICK_PATTERNS)
     length: Optional[float] = Field(None, ge=0.25, le=4)   # remate de bombo: largo en compases
     accomp: Optional[str] = None           # remate de bombo: none | kit (caja y hi-hats de la canción)
+    inst: Optional[str] = None             # remate: kick | snare | dembow | hats | timbal (ver dsp.FILLS)
 
 
 class FxPreviewReq(BaseModel):
@@ -216,6 +217,10 @@ def check_project(p: Project):
 
 def check_fx(f):
     needs_file = f["kind"] == "sample" or (f["kind"] in ("repeat", "kickfill") and f["src"] == "sample")
+    if f["kind"] == "kickfill" and (f.get("inst") or "kick") not in FILLS:
+        raise HTTPException(400, f"Remate desconocido: {f.get('inst')}")
+    if f["kind"] == "kickfill" and f["src"] == "synth":   # timbales sintetizados: no hace falta archivo
+        return
     if needs_file:
         if not f["path"] or not Path(f["path"]).is_file():
             raise HTTPException(400, f"No encuentro el sonido: {f.get('name') or f['path']}")
@@ -330,7 +335,11 @@ def config():
     return {"music_root": str(MUSIC), "default_outdir": s["default_outdir"], "fx_dirs": s["fx_dirs"],
             "generated_fx": {k: {"name": v[0], "align": v[2]} for k, v in GENERATED.items()},
             "kick_patterns": {k: {"name": v["name"], "len": v["len"]} for k, v in KICK_PATTERNS.items()},
-            "default_kick": DEFAULT_KICK}
+            "default_kick": DEFAULT_KICK,
+            "fill_types": {k: {"name": v["name"], "default": v["default"], "duck": FILL_DEFAULT_DUCK[k],
+                               "patterns": {pid: {"name": fill_pattern(k, pid)["name"], "len": fill_pattern(k, pid)["len"]}
+                                            for pid in v["patterns"]}}
+                           for k, v in FILLS.items()}}
 
 
 @app.get("/api/library")
