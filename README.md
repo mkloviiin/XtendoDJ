@@ -46,8 +46,8 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
 - A structure editor splits the song into sections so you can remove, repeat or reorder parts.
 - The output timeline has Intro / Outro, Song, Layers and FX lanes. Every block can be dragged, and a double-click lets you
   resize it from its edges, as in a DAW. Dragging a main block changes its order.
-- Below the timeline there are four panels of the same height, Intro / Outro, Song, Layers and Effects. When a
-  panel fills up with blocks it scrolls on its own, so the page stays the same size.
+- Below the timeline the Intro, Song and Outro panels sit in one row, with Layers and Effects below. Every panel
+  has a fixed height and scrolls on its own when it fills up with blocks, so the page stays the same size.
 - A Snap selector, as in a DAW, sets how blocks, layers, effects and the waveform selection move and resize
   (bar, half bar, beat, half beat, sixteenth or free). Holding Alt moves freely for a moment, and any position
   or length can also be typed with decimals.

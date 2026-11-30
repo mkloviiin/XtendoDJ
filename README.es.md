@@ -48,8 +48,8 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 - La línea de tiempo del resultado tiene carriles Intro / Outro, Canción, Capas y FX. Todos los bloques se arrastran, y con
   doble clic se estiran o acortan desde sus bordes, como en un DAW. Arrastrar un bloque principal cambia su
   orden.
-- Debajo de la línea de tiempo hay cuatro cuadros de la misma altura, Intro / Outro, Canción, Capas y Efectos.
-  Cuando un cuadro se llena de bloques se recorre con su propia barra, así la página no crece.
+- Debajo de la línea de tiempo van los cuadros Intro, Canción y Outro en una fila, y Capas y Efectos abajo.
+  Todos tienen altura fija y, cuando se llenan de bloques, se recorren con su propia barra, así la página no crece.
 - Un selector de Snap, como en un DAW, define cómo se mueven y estiran los bloques, capas, efectos y la
   selección sobre la onda (compás, medio compás, beat, medio beat, semicorchea o libre). Con Alt apretado se
   mueven libres por un momento, y cualquier posición o largo también se puede escribir con decimales.

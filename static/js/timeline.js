@@ -244,8 +244,10 @@ export class Timeline {
       const r = this.rectOf(it);
       if (r.x1 < 0 || r.x0 > W) continue;
       const sel = this.selectedKey === it.key;
-      c.fillStyle = it.color + (sel ? '66' : '33'); c.fillRect(r.x0, r.y, r.x1 - r.x0, r.h);
-      c.fillStyle = it.color; c.fillRect(r.x0, r.y, 2, r.h);
+      // base sólida (la grilla no se ve a través del bloque) y encima el color de la sección
+      c.fillStyle = '#141416'; c.fillRect(r.x0, r.y, r.x1 - r.x0, r.h);
+      c.fillStyle = it.color + (sel ? '8c' : '5c'); c.fillRect(r.x0, r.y, r.x1 - r.x0, r.h);
+      c.fillStyle = it.color; c.fillRect(r.x0, r.y, 3, r.h);
       const editing = this.editKey === it.key;
       if (sel || editing) {
         c.strokeStyle = editing ? '#ffb02e' : '#ff6a13'; c.lineWidth = 1.5;

@@ -174,11 +174,11 @@ kbd { font: 10px/1 var(--f-mono); padding: 2px 5px; border-radius: 2px; border: 
 .arr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
 .tpl { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tpl select { height: 30px; padding: 0 6px; max-width: 300px; }
-.arr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
-@media (max-width: 1599px) { .arr { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 820px) { .arr { grid-template-columns: 1fr; } }
+.arr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.arr2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@media (max-width: 1100px) { .arr, .arr2 { grid-template-columns: 1fr; } }
 /* cuadros de alto fijo: si hay muchos bloques se recorren con su propia barra */
-.panel { height: 580px; overflow-y: auto; overscroll-behavior: contain; background: var(--deep); border: 1px solid var(--line2); border-radius: var(--r); padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.panel { height: 520px; overflow-y: auto; overscroll-behavior: contain; background: var(--deep); border: 1px solid var(--line2); border-radius: var(--r); padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .panel::-webkit-scrollbar { width: 8px; }
 .panel::-webkit-scrollbar-thumb { background: #ffffff22; }
 .panel > .sec-head, .panel .sub > .sec-head { position: sticky; top: 0; z-index: 3; background: var(--deep); padding: 10px 0 6px; margin: 0; }
