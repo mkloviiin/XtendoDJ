@@ -72,17 +72,17 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
   Shortening the block keeps the curve and cuts it, so a two-bar slow-down can stop after one bar. It also takes
   reverb, echo and a filter like any other block.
 - Drum fills, added from the Layers panel with "+ Remate". A pattern fills up and lands hard on the chosen bar,
-  for example the chorus. There are five kinds, typical of reggaeton.
+  for example the chorus. There are four kinds, typical of reggaeton.
   - Kick, with 10 patterns, from dembow fills and quarter notes into sixteenths to triplets and a ritardando.
-  - Snare roll, the song's snare speeding up from eighths to sixteenths and thirty-seconds.
-  - Full dembow, the song's kick and snare playing a dembow that fills up.
-  - Hi-hats, fast rolls in the style of newer reggaeton and Latin trap.
-  - Timbales, the old-school timbal roll, synthesized or from a sample of your pack.
+  - Snare roll, with 5 patterns, from the classic dembow roll into thirty-seconds to triplets and accents.
+  - Full dembow, with 5 patterns where kick and snare play a dembow that fills up, doubles or stops short.
+  - Hi-hats, with 3 patterns of fast rolls in the style of newer reggaeton and Latin trap.
 
-  The sounds come from the song's own drums (the app finds its kick, snare and hi-hat) or from your samples. A
-  fill lasts from a quarter bar up to four bars, and the ending stays the same at any length. By default the
-  song's drums are muted while it plays (except under hi-hats), and you can keep the snare and hi-hats
-  underneath so it never sounds empty.
+  Every pattern can be heard in [media/remates](media/remates/README.md). The sounds come from the samples of
+  your pack (one-shots from a drum kit sound best) or from the song's own drums. Samples are trimmed so they hit
+  right on time. A fill lasts from a quarter bar up to four bars, and the ending stays the same at any length.
+  By default the song's drums are muted while it plays (except under hi-hats), and you can keep the snare and
+  hi-hats underneath so it never sounds empty.
 
 ### Tempo and key
 - Change the BPM of the whole result while keeping the key (Rubber Band).
@@ -332,12 +332,15 @@ You can create a `settings.json` file next to `server.py`.
 {
   "default_outdir": "D:/Music/Extended",
   "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"],
-  "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ"
+  "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ",
+  "fill_samples": {"kick": "D:/Samples/Kit/KICK (6).wav", "snare": "D:/Samples/Kit/SNARE (3).wav"}
 }
 ```
 
 `rekordbox_anlz` is only needed if rekordbox keeps its analysis files somewhere other than the default
-folder. Without rekordbox installed, the app simply uses its own beat detection.
+folder. `fill_samples` sets the kick and snare that new drum fills use. Without it, the app picks the first
+sample from folders named KICK, SNARE or SHAKER in your pack, and it always remembers the last one you choose
+in a fill card. Without rekordbox installed, the app simply uses its own beat detection.
 
 | File or folder | Contents |
 |---|---|
@@ -365,6 +368,7 @@ static/
   index.html, style.css
   js/                Interface (ES modules) with the app, timeline, waveform view and player
 docs/img/            README screenshots
+media/remates/       Audio examples of every drum fill pattern
 instalar.bat         Windows installer
 iniciar.bat          Windows launcher
 ```

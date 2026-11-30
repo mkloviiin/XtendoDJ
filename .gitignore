@@ -17,6 +17,8 @@ templates.json
 *.flac
 *.m4a
 rekordbox_extended.xml
+# los remates de ejemplo sí se suben
+!media/**/*.mp3
 
 # audios de prueba locales
 opciones_remate/

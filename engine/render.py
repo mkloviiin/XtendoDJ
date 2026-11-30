@@ -297,6 +297,19 @@ def load_sample(path):
     return x
 
 
+def drum_sample(path, n):
+    """Golpe de un sample del pack para los remates: sin el silencio del comienzo (deja 1 ms), con
+    largo máximo `n` y un fade corto al final."""
+    x = load_sample(path).astype(np.float32)
+    env = np.abs(x).max(axis=0)
+    lead = max(0, int(np.argmax(env > 0.05 * (env.max() + 1e-9))) - 44)
+    x = x[:, lead:lead + n].copy()
+    k = min(256, x.shape[1] // 4)
+    if k:
+        x[:, -k:] *= np.linspace(1, 0, k, dtype=np.float32)
+    return x
+
+
 def repeat_hit(f, beat_len):
     """Sonido que se repite: un trozo de una canción (por defecto 1 beat, o menos para quedarse
     solo con la primera nota) o un sample del pack."""
@@ -317,7 +330,7 @@ def kick_hit(f, beat_len):
     canción (busca en los primeros beats del loop de intro sugerido y se queda con el más grave)."""
     n = int(beat_len * 0.5)
     if f.get("src") == "sample":
-        return load_sample(f["path"])[:, :n].copy()
+        return drum_sample(f["path"], n)
     t = store.get(f["tid"])
     g = t.grid
     base = f.get("bar")
@@ -359,33 +372,28 @@ _rms = lambda x: float(np.sqrt(np.mean(x ** 2)) + 1e-9)
 
 def fill_hits(f, beat_len):
     """Sonidos del remate según el instrumento: de la batería de la canción, de un sample del pack o
-    sintetizados (timbales, o hi-hats si la canción no tiene)."""
+    sintetizados (hi-hats, si la canción no tiene)."""
     inst = f.get("inst") or "kick"
     if inst == "kick":
         return {"kick": kick_hit(f, beat_len)}
-    if inst == "timbal":
-        if f.get("src") == "sample" and f.get("path"):
-            s = load_sample(f["path"])[:, :int(beat_len * 0.6)].copy()
-            return {"thi": s, "tlo": s, "kick": kick_hit({**f, "src": "song"}, beat_len) if f.get("tid") else s}
-        hits = {"thi": dsp.synth_timbal(True), "tlo": dsp.synth_timbal(False)}
-        if f.get("tid"):
-            hits["kick"] = kick_hit({**f, "src": "song"}, beat_len)
-        return hits
     src_sample = f.get("src") == "sample" and f.get("path")
     t = store.get(f["tid"]) if f.get("tid") else None
     base = f.get("bar")
     base = (t.suggest["intro_loop"]["start"] if t else 0) if base is None else float(base)
-    hits = {"kick": kick_hit({**f, "src": "song"}, beat_len) if t else None}
+    if f.get("kick_path"):   # bombo de un sample del pack también en los remates de caja y dembow
+        hits = {"kick": drum_sample(f["kick_path"], int(beat_len * 0.5))}
+    else:
+        hits = {"kick": kick_hit({**f, "src": "song"}, beat_len) if t else None}
     if inst in ("snare", "dembow"):
         if src_sample:
-            hits["snare"] = load_sample(f["path"])[:, :int(beat_len * 0.5)].copy()
+            hits["snare"] = drum_sample(f["path"], int(beat_len * 0.5))
         else:   # la caja: mucho medio-agudo y poco grave (no el bombo)
             b = _best_hit(t, base, int(beat_len * 0.45),
                           lambda s: _rms(dsp.highpass(s, 1500)) * (_rms(dsp.highpass(s, 1500)) / _rms(dsp.lowpass(s, 120))) ** 0.5)
             hits["snare"] = dsp.highpass(b[1], 120) if b else dsp.synth_hat()
     if inst == "hats":
         if src_sample:
-            hits["hat"] = load_sample(f["path"])[:, :int(beat_len * 0.25)].copy()
+            hits["hat"] = drum_sample(f["path"], int(beat_len * 0.3))
         else:   # el hi-hat: casi solo agudos
             b = _best_hit(t, base, int(beat_len * 0.2),
                           lambda s: _rms(dsp.highpass(s, 6000)) * (_rms(dsp.highpass(s, 6000)) / _rms(dsp.lowpass(s, 1500))) ** 0.5)

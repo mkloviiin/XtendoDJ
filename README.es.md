@@ -74,18 +74,19 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   (o en la Outro). Al acortar el bloque la curva se mantiene y se corta, así un frenado de dos compases puede
   terminar al primero. También acepta reverb, eco y filtro como cualquier otro bloque.
 - Remates de batería, que se agregan desde el cuadro Capas con "+ Remate". Un patrón se va llenando y remata
-  fuerte en el compás elegido, por ejemplo el coro. Hay cinco tipos, típicos del reggaetón.
+  fuerte en el compás elegido, por ejemplo el coro. Hay cuatro tipos, típicos del reggaetón.
   - Bombo, con 10 patrones, desde dembows que se llenan y negras que pasan a semicorcheas hasta tresillos y
     un ritardando.
-  - Redoble de caja, la caja de la canción acelerando de corcheas a semicorcheas y fusas.
-  - Dembow completo, el bombo y la caja de la canción tocando un dembow que se va llenando.
-  - Hi-hats, rollos rápidos al estilo del reggaetón nuevo y el trap latino.
-  - Timbales, el redoble de timbal old school, sintetizado o con un sample de tu pack.
+  - Redoble de caja, con 5 patrones, desde el redoble clásico que llega a fusas hasta tresillos y acentos.
+  - Dembow completo, con 5 patrones donde el bombo y la caja tocan un dembow que se llena, se dobla o se corta.
+  - Hi-hats, con 3 patrones de rollos rápidos al estilo del reggaetón nuevo y el trap latino.
 
-  Los sonidos salen de la batería de la misma canción (la app encuentra su bombo, su caja y su hi-hat) o de
-  tus samples. Un remate dura desde un cuarto de compás hasta cuatro compases y el final queda igual con
-  cualquier largo. Por defecto se corta la batería de la canción mientras suena (salvo con hi-hats), y se
-  pueden dejar la caja y los hi-hats debajo para que no quede vacío.
+  Todos los patrones se pueden escuchar en [media/remates](media/remates/README.md). Los sonidos salen de los
+  samples de tu pack (los golpes sueltos de un kit de batería suenan mejor) o de la batería de la misma
+  canción. A los samples se les quita el silencio del comienzo para que caigan a tiempo. Un remate dura desde
+  un cuarto de compás hasta cuatro compases y el final queda igual con cualquier largo. Por defecto se corta
+  la batería de la canción mientras suena (salvo con hi-hats), y se pueden dejar la caja y los hi-hats debajo
+  para que no quede vacío.
 
 ### Tempo y tono
 - Cambio del BPM de todo el resultado manteniendo el tono (Rubber Band).
@@ -338,12 +339,15 @@ Puedes crear un archivo `settings.json` junto a `server.py`.
 {
   "default_outdir": "D:/Musica/Extended",
   "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"],
-  "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ"
+  "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ",
+  "fill_samples": {"kick": "D:/Samples/Kit/KICK (6).wav", "snare": "D:/Samples/Kit/SNARE (3).wav"}
 }
 ```
 
 `rekordbox_anlz` solo hace falta si rekordbox guarda sus archivos de análisis en otra carpeta que la de
-siempre. Sin rekordbox instalado, la app usa su propia detección de beats.
+siempre. `fill_samples` define el bombo y la caja que usan los remates nuevos. Si no está, la app toma el
+primer sample de las carpetas llamadas KICK, SNARE o SHAKER de tu pack, y siempre recuerda el último que
+elijas en la tarjeta de un remate. Sin rekordbox instalado, la app usa su propia detección de beats.
 
 | Archivo o carpeta | Contenido |
 |---|---|
@@ -371,6 +375,7 @@ static/
   index.html, style.css
   js/                Interfaz (módulos ES) con la app, la línea de tiempo, la vista de onda y el reproductor
 docs/img/            Capturas del README
+media/remates/       Ejemplos de audio de cada patrón de remate
 instalar.bat         Instalación en Windows
 iniciar.bat          Inicio en Windows
 ```

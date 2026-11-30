@@ -119,7 +119,8 @@ class Fx(BaseModel):
     pattern: Optional[str] = None          # remate de bombo: patrón (ver dsp.KICK_PATTERNS)
     length: Optional[float] = Field(None, ge=0.25, le=4)   # remate de bombo: largo en compases
     accomp: Optional[str] = None           # remate de bombo: none | kit (caja y hi-hats de la canción)
-    inst: Optional[str] = None             # remate: kick | snare | dembow | hats | timbal (ver dsp.FILLS)
+    inst: Optional[str] = None             # remate: kick | snare | dembow | hats (ver dsp.FILLS)
+    kick_path: Optional[str] = None        # remate de caja/dembow: bombo de un sample del pack
 
 
 class FxPreviewReq(BaseModel):
@@ -219,8 +220,8 @@ def check_fx(f):
     needs_file = f["kind"] == "sample" or (f["kind"] in ("repeat", "kickfill") and f["src"] == "sample")
     if f["kind"] == "kickfill" and (f.get("inst") or "kick") not in FILLS:
         raise HTTPException(400, f"Remate desconocido: {f.get('inst')}")
-    if f["kind"] == "kickfill" and f["src"] == "synth":   # timbales sintetizados: no hace falta archivo
-        return
+    if f.get("kick_path") and not Path(f["kick_path"]).is_file():
+        raise HTTPException(400, f"No encuentro el bombo: {f['kick_path']}")
     if needs_file:
         if not f["path"] or not Path(f["path"]).is_file():
             raise HTTPException(400, f"No encuentro el sonido: {f.get('name') or f['path']}")
@@ -336,6 +337,7 @@ def config():
             "generated_fx": {k: {"name": v[0], "align": v[2]} for k, v in GENERATED.items()},
             "kick_patterns": {k: {"name": v["name"], "len": v["len"]} for k, v in KICK_PATTERNS.items()},
             "default_kick": DEFAULT_KICK,
+            "fill_samples": {k: v for k, v in (s.get("fill_samples") or {}).items() if v and Path(v).is_file()},
             "fill_types": {k: {"name": v["name"], "default": v["default"], "duck": FILL_DEFAULT_DUCK[k],
                                "patterns": {pid: {"name": fill_pattern(k, pid)["name"], "len": fill_pattern(k, pid)["len"]}
                                             for pid in v["patterns"]}}

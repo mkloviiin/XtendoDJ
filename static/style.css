@@ -178,7 +178,7 @@ kbd { font: 10px/1 var(--f-mono); padding: 2px 5px; border-radius: 2px; border: 
 .arr2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 @media (max-width: 1100px) { .arr, .arr2 { grid-template-columns: 1fr; } }
 /* cuadros de alto fijo: si hay muchos bloques se recorren con su propia barra */
-.panel { height: 520px; overflow-y: auto; overscroll-behavior: contain; background: var(--deep); border: 1px solid var(--line2); border-radius: var(--r); padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.panel { height: 260px; overflow-y: auto; overscroll-behavior: contain; background: var(--deep); border: 1px solid var(--line2); border-radius: var(--r); padding: 0 10px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .panel::-webkit-scrollbar { width: 8px; }
 .panel::-webkit-scrollbar-thumb { background: #ffffff22; }
 .panel > .sec-head, .panel .sub > .sec-head { position: sticky; top: 0; z-index: 3; background: var(--deep); padding: 10px 0 6px; margin: 0; }
@@ -262,6 +262,8 @@ dialog.tour p { margin: 0 0 6px; color: var(--muted); font-size: 13px; line-heig
 .block { background: var(--card2); border: 1px solid var(--line); border-left: 3px solid var(--sec); border-radius: 2px; padding: 7px 9px; display: flex; flex-direction: column; gap: 5px; }
 .block.selected { border-color: var(--accent); border-left-color: var(--sec); box-shadow: 0 0 0 1px #ff6a1340; }
 .block .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
+.block .row.flow { gap: 6px 16px; }
+.block .grp { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .block input[type=number] { width: 48px; }
 .block .acts { margin-left: auto; display: inline-flex; white-space: nowrap; }
 .block .acts .icon { padding: 3px 4px; }
@@ -331,3 +333,4 @@ dialog h3 { margin: 12px 0 6px; }
 /* snap */
 .snap { display: inline-flex; align-items: center; gap: 6px; font-family: var(--f-cond); font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: 8px; }
 .snap select { font-family: var(--f-ui); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; height: 30px; padding: 0 6px; width: auto; min-width: 0; color: var(--text); }
+.block .grp.grp-w { flex-wrap: wrap; white-space: normal; }
