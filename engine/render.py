@@ -22,7 +22,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from . import dsp, store, stretch
+from . import dsp, fills, store, stretch
 from .audio import SR, decode
 
 XFADE = 256
@@ -185,20 +185,16 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
             # tramos donde se silencian algunos stems (mientras suena un remate de bombo)
             s_abs, e_abs = O0 - p, O0 - p + seg.shape[1]
             by_mute = {}
-            for a, c, mute, kit in duck:
+            for a, c, mute in duck:
                 if a < e_abs and c > s_abs and any(b["stems"].get(k, 0) > 0 for k in mute):
-                    by_mute.setdefault((mute, kit), []).append((max(a, s_abs), min(c, e_abs)))
-            for (mute, kit), regs in by_mute.items():
+                    by_mute.setdefault(mute, []).append((max(a, s_abs), min(c, e_abs)))
+            for mute, regs in by_mute.items():
                 kept = {k: (0 if k in mute else v) for k, v in b["stems"].items()}
                 if any(v > 0 for v in kept.values()):
                     alt, _ = _render_source(track, kept, start_bar, bars, ob, tm, semis, quality, p, H)
                     alt = alt[:, :seg.shape[1]]
                 else:
                     alt = np.zeros_like(seg)
-                if kit and "drums" in mute and b["stems"].get("drums", 0) > 0:
-                    # acompañamiento: caja y hi-hats de la canción (su batería sin el bombo)
-                    dr, _ = _render_source(track, {"drums": b["stems"]["drums"]}, start_bar, bars, ob, tm, semis, quality, p, H)
-                    alt = alt + dsp.highpass(dsp.highpass(dr[:, :seg.shape[1]], 180), 180)
                 m = np.zeros(seg.shape[1], np.float32)
                 for a, c in regs:
                     m[a - s_abs:c - s_abs] = 1
@@ -371,8 +367,7 @@ _rms = lambda x: float(np.sqrt(np.mean(x ** 2)) + 1e-9)
 
 
 def fill_hits(f, beat_len):
-    """Sonidos del remate según el instrumento: de la batería de la canción, de un sample del pack o
-    sintetizados (hi-hats, si la canción no tiene)."""
+    """Sonidos del remate: el bombo y la caja salen de un sample del pack o de la batería de la canción."""
     inst = f.get("inst") or "kick"
     if inst == "kick":
         return {"kick": kick_hit(f, beat_len)}
@@ -391,14 +386,6 @@ def fill_hits(f, beat_len):
             b = _best_hit(t, base, int(beat_len * 0.45),
                           lambda s: _rms(dsp.highpass(s, 1500)) * (_rms(dsp.highpass(s, 1500)) / _rms(dsp.lowpass(s, 120))) ** 0.5)
             hits["snare"] = dsp.highpass(b[1], 120) if b else dsp.synth_hat()
-    if inst == "hats":
-        if src_sample:
-            hits["hat"] = drum_sample(f["path"], int(beat_len * 0.3))
-        else:   # el hi-hat: casi solo agudos
-            b = _best_hit(t, base, int(beat_len * 0.2),
-                          lambda s: _rms(dsp.highpass(s, 6000)) * (_rms(dsp.highpass(s, 6000)) / _rms(dsp.lowpass(s, 1500))) ** 0.5)
-            ok = b is not None and _rms(dsp.highpass(b[1], 6000)) > 0.004
-            hits["hat"] = dsp.highpass(b[1], 3000) if ok else dsp.synth_hat()
     return {k: v for k, v in hits.items() if v is not None}
 
 
@@ -422,7 +409,7 @@ def fill_bars(f):
     ln = f.get("length")
     if ln:
         return float(min(4.0, max(0.25, round(float(ln) * 4) / 4)))
-    return dsp.fill_pattern(f.get("inst") or "kick", f.get("pattern"))["len"] / 4
+    return fills.get(f.get("inst") or "kick", f.get("pattern"))["len"] / 4
 
 
 def _render_fx(f, starts, tm):
@@ -436,7 +423,7 @@ def _render_fx(f, starts, tm):
         bpm = tm.bpm[int(np.clip(np.floor(beat) - 1, 0, len(tm.bpm) - 1))] if beat > 0 else tm.bpm[0]
         beat_len = 60.0 / bpm * SR
         inst = f.get("inst") or "kick"
-        x, roff = dsp.gen_fill(fill_hits(f, beat_len), beat_len, inst, f.get("pattern"), fill_bars(f) * 4)
+        x, roff = fills.generate(fill_hits(f, beat_len), beat_len, fills.get(inst, f.get("pattern")), fill_bars(f) * 4)
         anchor = int(round(beat * 60.0 / tm.bpm[0] * SR)) if beat <= 0 else int(round(tm.sample(beat)))
         pos = anchor - roff
         align = "start"
@@ -489,7 +476,7 @@ def render(project, quality="fast", loop=False):
             a = int(round(tm.sample(max(0.0, anchor - fill_bars(f) * 4))))
             c = int(round(tm.sample(max(0.0, anchor))))
             if c > a:
-                duck.append((a, c, mute, f.get("accomp") == "kit"))
+                duck.append((a, c, mute))
 
     for i, (b, pos, nb) in enumerate(placed):
         buf, off, extra = _render_block(b, pos, tm, quality, at_output_start=(pos == 0), duck=duck)

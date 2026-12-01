@@ -74,19 +74,18 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   (o en la Outro). Al acortar el bloque la curva se mantiene y se corta, así un frenado de dos compases puede
   terminar al primero. También acepta reverb, eco y filtro como cualquier otro bloque.
 - Remates de batería, que se agregan desde el cuadro Capas con "+ Remate". Un patrón se va llenando y remata
-  fuerte en el compás elegido, por ejemplo el coro. Hay cuatro tipos, típicos del reggaetón.
-  - Bombo, con 10 patrones, desde dembows que se llenan y negras que pasan a semicorcheas hasta tresillos y
-    un ritardando.
-  - Redoble de caja, con 5 patrones, desde el redoble clásico que llega a fusas hasta tresillos y acentos.
+  fuerte en el compás elegido, por ejemplo el coro. Hay tres tipos, típicos del reggaetón.
+  - Bombo, con 11 patrones, desde dembows que se llenan y negras que pasan a semicorcheas hasta tresillos, un
+    ritardando y corcheas que pasan a semicorcheas y cierran en el «4 y».
+  - Redoble de caja, con 5 patrones de solo caja, desde el redoble clásico que llega a fusas hasta tresillos y
+    acentos.
   - Dembow completo, con 5 patrones donde el bombo y la caja tocan un dembow que se llena, se dobla o se corta.
-  - Hi-hats, con 3 patrones de rollos rápidos al estilo del reggaetón nuevo y el trap latino.
 
   Todos los patrones se pueden escuchar en [media/remates](media/remates/README.md). Los sonidos salen de los
   samples de tu pack (los golpes sueltos de un kit de batería suenan mejor) o de la batería de la misma
   canción. A los samples se les quita el silencio del comienzo para que caigan a tiempo. Un remate dura desde
   un cuarto de compás hasta cuatro compases y el final queda igual con cualquier largo. Por defecto se corta
-  la batería de la canción mientras suena (salvo con hi-hats), y se pueden dejar la caja y los hi-hats debajo
-  para que no quede vacío.
+  la batería de la canción mientras suena.
 
 ### Tempo y tono
 - Cambio del BPM de todo el resultado manteniendo el tono (Rubber Band).
@@ -279,6 +278,30 @@ Las carpetas de efectos se detectan automáticamente. Se usa cualquier carpeta j
 contenga "efecto", "fx" o "sample", y también se pueden definir en `settings.json`
 (ver [Configuración](#configuración)).
 
+
+### Studio de redobles
+
+El botón **Studio** de arriba abre un editor de redobles, que también se abre con el botón del tambor de cada
+tarjeta de remate.
+
+1. A la izquierda están los redobles por tipo (bombo, caja y dembow), y los tuyos marcados con una estrella.
+2. El secuenciador tiene una fila para el bombo y otra para la caja, y una columna por tiempo. El menú de cada
+   tiempo lo divide en negra, corcheas, tresillo, semicorcheas, seisillo o fusas, y así se arman las
+   aceleraciones. La última columna es el golpe del 1 donde remata.
+3. Un clic o arrastrar por una fila pone golpes, con la intensidad elegida arriba (suave, media o fuerte). Un
+   clic en un golpe lo quita. Arrastrar un golpe hacia arriba o abajo, o la rueda del mouse, cambia su
+   intensidad, que se ve en porcentaje. "Crescendo" hace que los golpes crezcan parejo e "Igualar" los deja
+   todos con la misma.
+4. Elige el largo (1 a 4 compases), los samples de bombo y caja y el BPM. "Escuchar" lo toca con una marca que
+   sigue cada tiempo, y "Repetir" lo deja en loop mientras editas.
+5. La barra de arriba tiene Nuevo, Duplicar, Eliminar, Deshacer y Rehacer, Guardar y "Agregar al arreglo". Un
+   punto naranja indica que hay cambios sin guardar. Los redobles que trae la app no se modifican, se guardan
+   como copia tuya, y solo se pueden eliminar los tuyos. El tipo se define solo, solo bombo, solo caja o los
+   dos (dembow).
+6. Dentro del Studio, Espacio escucha, Ctrl + Z y Ctrl + Y deshacen y rehacen, y Ctrl + S guarda.
+
+Tus redobles aparecen en el menú de patrones de las tarjetas de remate y se guardan en `fills.json`.
+
 ### Procesar en lote
 
 Usa el botón "Lote", elige una plantilla, busca canciones o una carpeta, agrégalas y presiona "Procesar".
@@ -346,13 +369,14 @@ Puedes crear un archivo `settings.json` junto a `server.py`.
 
 `rekordbox_anlz` solo hace falta si rekordbox guarda sus archivos de análisis en otra carpeta que la de
 siempre. `fill_samples` define el bombo y la caja que usan los remates nuevos. Si no está, la app toma el
-primer sample de las carpetas llamadas KICK, SNARE o SHAKER de tu pack, y siempre recuerda el último que
+primer sample de las carpetas llamadas KICK o SNARE de tu pack, y siempre recuerda el último que
 elijas en la tarjeta de un remate. Sin rekordbox instalado, la app usa su propia detección de beats.
 
 | Archivo o carpeta | Contenido |
 |---|---|
 | `cache/` | Stems y análisis de cada canción. Se puede borrar para liberar espacio. |
 | `templates.json` | Plantillas guardadas por el usuario. |
+| `fills.json` | Redobles creados en el Studio. |
 | `uploads/` | Copias de los archivos arrastrados a la ventana. |
 | `settings.json` | Configuración opcional (ver arriba). |
 

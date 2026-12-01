@@ -2,6 +2,7 @@
 import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, FILTER_OPENING, FILTER_Q, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks, SNAPS, MIN_BARS, snap, snapBeats, snapStep, qBars, snapBarsStep } from './util.js';
 import { player } from './player.js';
 import { icon as ic } from './icons.js';
+import { openStudio } from './studio.js';
 import { WaveView } from './waveview.js';
 import { Timeline } from './timeline.js';
 
@@ -290,18 +291,18 @@ const REPEAT_NAME = { slow: 'Repetición que se frena', fast: 'Repetición que a
 const fillType = f => S.config.fill_types[f.inst || 'kick'] || S.config.fill_types.kick;
 const fpat = f => { const t = fillType(f); return t.patterns[f.pattern] || t.patterns[t.default]; };
 const fill = f => (+f.length ? clamp(q4(f.length), 0.25, 4) : fpat(f).len / 4);  // largo del remate, en compases
-const FILL_TITLE = { kick: 'Remate de bombo', snare: 'Redoble de caja', dembow: 'Remate dembow', hats: 'Remate de hi-hats' };
+const FILL_TITLE = { kick: 'Remate de bombo', snare: 'Redoble de caja', dembow: 'Remate dembow' };
 const FILL_DESC = {
   kick: 'El bombo hace un patrón que se va llenando y remata fuerte. Sale de la batería de la canción.',
-  snare: 'La caja de la canción acelerando (corcheas, semicorcheas, fusas): el build clásico antes del coro.',
-  dembow: 'Bombo y caja de la canción tocando un dembow que se va llenando y remata.',
-  hats: 'Rollos rápidos de hi-hat, estilo reggaetón nuevo y trap latino. Por defecto no corta la batería.',
+  snare: 'Solo caja, acelerando (corcheas, semicorcheas, fusas): el build clásico antes del coro.',
+  dembow: 'Bombo y caja tocando un dembow que se va llenando y remata.',
 };
 const packName = p => S.fxAll.find(x => x.path === p)?.name || 'pack';
 const DUCK_OPTS = [['drums', 'Se corta la batería'], ['drums_bass', 'Se corta batería y bajo'], ['all', 'Solo suena el remate'], ['none', 'Sigue todo']];
 const DUCK_SHORT = { all: ' · solo remate', drums_bass: ' · sin batería ni bajo', drums: ' · sin batería', none: '' };
 const duckMode = f => (DUCK_SHORT[f.duck_mode] !== undefined ? f.duck_mode : f.duck === false ? 'none' : 'drums');
-const fxLabel = f => f.kind === 'kickfill' ? `${FILL_TITLE[f.inst || 'kick'] || 'Remate'} ${f.pattern || fillType(f).default} · ${fill(f)} c.${f.src === 'sample' ? ' · ' + packName(f.path) : ''}${DUCK_SHORT[duckMode(f)]}${f.accomp === 'kit' && duckMode(f) !== 'none' ? ' · con caja y hats' : ''}`
+const patLabel = f => (fpat(f).mine ? `«${fpat(f).name}»` : (f.pattern || fillType(f).default));
+const fxLabel = f => f.kind === 'kickfill' ? `${FILL_TITLE[f.inst || 'kick'] || 'Remate'} ${patLabel(f)} · ${fill(f)} c.${f.src === 'sample' ? ' · ' + packName(f.path) : ''}${DUCK_SHORT[duckMode(f)]}`
   : f.kind !== 'repeat' ? (f.name || f.kind)
   : `${REPEAT_NAME[f.direction] || 'Repetición'} · ${f.src === 'sample' ? packName(f.path) : `${shortTitle(f.tid)} c.${+(f.bar + 1).toFixed(2)}`}`;
 // Bloque «repetición» (va en la intro o la outro): por defecto repite el primer golpe de lo que viene
@@ -317,8 +318,8 @@ function newRepeatBlock(dir, sec = 'intro', extra = {}) {
 }
 const repeatSub = b => (b.src === 'sample' ? `golpe de ${packName(b.path)}` : `golpe de ${shortTitle(b.tid)} c.${+(b.bar + 1).toFixed(2)}`);
 
-const FILL_VOICE = { kick: 'kick', snare: 'snare', dembow: 'snare', hats: 'hat' };   // el sonido principal de cada remate
-const VOICE_RX = { kick: /\bkick|bombo/i, snare: /\bsnare|\bcaja|\bclap/i, hat: /\bhi-?hats?\b|\bhh\b|\bhats?\b|shaker/i };
+const FILL_VOICE = { kick: 'kick', snare: 'snare', dembow: 'snare' };   // el sonido principal de cada remate
+const VOICE_RX = { kick: /\bkick|bombo/i, snare: /\bsnare|\bcaja|\bclap/i };
 // lista de samples: primero los que calzan con el sonido, y en orden natural (1, 2, … 10)
 const bySound = (rx, list) => [...list].sort((a, b) => rx.test(b.folder + ' ' + b.name) - rx.test(a.folder + ' ' + a.name) || a.name.localeCompare(b.name, 'es', { numeric: true }));
 // sonido preferido para una voz: el último que elegiste en una tarjeta, el de settings.json o el primero
@@ -334,7 +335,7 @@ const rememberSample = (voice, path) => { if (path) store.set('fillSample:' + vo
 function defaultFill(inst = 'kick', extra = {}) {
   const t = S.config.fill_types[inst], main = preferredSample(FILL_VOICE[inst]), kick = preferredSample('kick');
   return { kind: 'kickfill', inst, name: FILL_TITLE[inst], pattern: t.default, bars: t.patterns[t.default].len / 4,
-    src: main ? 'sample' : 'song', path: main || undefined, kick_path: inst !== 'kick' && main && kick ? kick : undefined,
+    src: main ? 'sample' : 'song', path: main || undefined, kick_path: inst === 'dembow' && main && kick ? kick : undefined,
     tid: S.mainTid, bar: mainInfo().suggest.intro_loop.start,
     duck_mode: t.duck, align: 'end', gain_db: 0, ...extra };
 }
@@ -601,7 +602,8 @@ function fxCard(i, f) {
       ${kick ? '<span class="muted small" title="El patrón suena antes y el golpe final cae en este compás">remata ahí</span>'
         : `<select class="f-align" title="Qué parte del sonido cae en esa posición">${opt([['start', 'Empieza ahí'], ['end', 'Termina ahí']], fxAlign(f))}</select>`}
       ${kick ? `<span>Tipo <select class="f-inst">${opt(Object.entries(S.config.fill_types).map(([k, v]) => [k, v.name]), f.inst || 'kick')}</select></span>
-        <span>Patrón <select class="f-kpat">${opt(Object.entries(fillType(f).patterns).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, `${id} · ${p.name}${id === fillType(f).default ? ' (por defecto)' : ''}`]), f.pattern || fillType(f).default)}</select></span>
+        <button class="icon f-studio" title="Abrir este redoble en el Studio para verlo o editarlo" aria-label="Abrir en el Studio">${ic('drum')}</button>
+        <span>Patrón <select class="f-kpat">${opt(Object.entries(fillType(f).patterns).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, p.mine ? `${p.name} (mío)` : `${id} · ${p.name}${id === fillType(f).default ? ' (por defecto)' : ''}`]), f.pattern || fillType(f).default)}</select></span>
         <span title="Cuántos compases antes del golpe final empieza el remate. Más corto: suena solo el final del patrón; más largo: se agrega el ritmo base adelante.">largo <input class="f-klen" type="number" min="0.25" max="4" step="${snapBarsStep()}" value="${fmtB(fill(f))}"> c.</span>`
         : gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>` : ''}
       <span>Vol <input class="f-gain" type="number" step="1" value="${f.gain_db || 0}"> dB</span>
@@ -629,19 +631,19 @@ function fxCard(i, f) {
     ${kick ? `<div class="row">
       <span>Sonido <select class="f-ksrc">${opt([['song', 'De la canción'], ['sample', 'De mi pack']], f.src || 'song')}</select></span>
       ${f.src === 'sample' ? `<select class="f-kpath" title="Sonido del remate">${opt(kicks.map(x => [x.path, x.name]), f.path)}</select>` : ''}
-      ${f.src === 'sample' && (f.inst === 'snare' || f.inst === 'dembow') ? `<span>Bombo <select class="f-kickpath" title="Bombo que suena con el remate">${opt([['', 'De la canción'], ...bySound(VOICE_RX.kick, S.fxAll).map(x => [x.path, x.name])], f.kick_path || '')}</select></span>` : ''}
+      ${f.src === 'sample' && f.inst === 'dembow' ? `<span>Bombo <select class="f-kickpath" title="Bombo que suena con el remate">${opt([['', 'De la canción'], ...bySound(VOICE_RX.kick, S.fxAll).map(x => [x.path, x.name])], f.kick_path || '')}</select></span>` : ''}
       <span title="Qué se silencia de la canción (y de las capas) mientras suena el remate">Mientras suena <select class="f-dmode">${opt(DUCK_OPTS, duckMode(f))}</select></span>
-      ${duckMode(f) === 'none' ? '' : `<span title="Para que no suene vacío: la caja y los hi-hats de la canción siguen sonando con el remate">Acompañamiento <select class="f-accomp">${opt([['none', (f.inst || 'kick') === 'kick' ? 'Solo el bombo' : 'Solo el remate'], ['kit', 'Con caja y hi-hats de la canción']], f.accomp || 'none')}</select></span>`}
     </div>` : ''}`;
   if (kick) {
     $('.f-kpat', el).onchange = e => { f.pattern = e.target.value; f.bars = fill(f); changed(); previewFxItem(f); };
+    $('.f-studio', el).onclick = () => openStudio(studioCtx(), { inst: f.inst || 'kick', id: f.pattern || fillType(f).default });
     $('.f-inst', el).onchange = e => {
       const v = e.target.value, t = S.config.fill_types[v];
       Object.assign(f, { inst: v, pattern: t.default, duck_mode: t.duck, name: FILL_TITLE[v] });
       if (f.src === 'synth') f.src = 'song';
       if (f.src === 'sample') {
         f.path = preferredSample(FILL_VOICE[v]) || f.path;
-        f.kick_path = v !== 'kick' ? preferredSample('kick') || undefined : undefined;
+        f.kick_path = v === 'dembow' ? preferredSample('kick') || undefined : undefined;
       }
       f.bars = fill(f); changed(); previewFxItem(f);
     };
@@ -649,14 +651,13 @@ function fxCard(i, f) {
       f.src = e.target.value;
       if (f.src === 'sample') {
         f.path = f.path || preferredSample(FILL_VOICE[f.inst || 'kick']) || kicks[0]?.path;
-        if (f.inst === 'snare' || f.inst === 'dembow') f.kick_path = f.kick_path || preferredSample('kick') || undefined;
+        if (f.inst === 'dembow') f.kick_path = f.kick_path || preferredSample('kick') || undefined;
       }
       changed();
     };
     const kp = $('.f-kpath', el); if (kp) kp.onchange = e => { f.path = e.target.value; rememberSample(FILL_VOICE[f.inst || 'kick'], f.path); changed(); previewFxItem(f); };
     const kk = $('.f-kickpath', el); if (kk) kk.onchange = e => { f.kick_path = e.target.value || undefined; rememberSample('kick', f.kick_path); changed(); previewFxItem(f); };
     $('.f-dmode', el).onchange = e => { f.duck_mode = e.target.value; changed(); };
-    const ac = $('.f-accomp', el); if (ac) ac.onchange = e => { f.accomp = e.target.value; changed(); };
     $('.f-klen', el).onchange = e => { f.length = clamp(q4(e.target.value) || 2, 0.25, 4); f.bars = f.length; changed(); };
   }
   const num = (sel, fn) => { const e = $(sel, el); if (e) e.addEventListener('change', ev => { fn(+ev.target.value); changed(); }); };
@@ -792,6 +793,23 @@ document.addEventListener('keydown', e => {
   else if ((e.key === 'Delete' || e.key === 'Backspace') && S.selected) { S.proj[S.selected.list].splice(S.selected.index, 1); S.selected = null; changed(); }
 });
 $('#undo').onclick = undo; $('#redo').onclick = redo;
+
+// ------------------------------------------------------------------ Studio de redobles
+function studioCtx() {
+  return {
+    S, preferredSample, bySound, VOICE_RX, remember: rememberSample,
+    onTypes: ft => { S.config.fill_types = ft; if (S.proj) renderAll(); },
+    addFill: (inst, id, bars) => {   // agrega el redoble al arreglo (cuando entra la canción, o en el cursor)
+      FXD.when = S.tlCursor > 0.01 ? 'cursor' : 'song'; FXD.how = 'auto';
+      addFxNow(defaultFill(inst, { pattern: id, bars }));
+    },
+  };
+}
+$('#open-studio').onclick = async () => {
+  if (!S.config) return;
+  if (!S.fxAll.length) S.fxAll = await api.get('/api/fx').catch(() => []);
+  openStudio(studioCtx());
+};
 
 // ------------------------------------------------------------------ snap (cuantización)
 // Un solo ajuste para todo: mover, estirar y seleccionar. Mantener Alt = libre mientras tanto.

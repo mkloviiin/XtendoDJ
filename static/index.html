@@ -20,6 +20,7 @@
   </div>
   <label class="btn ghost" for="file"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg> Abrir archivo</label>
   <input type="file" id="file" accept="audio/*,.flac,.m4a" hidden>
+  <button class="btn ghost" id="open-studio" title="Ver, editar y crear redobles"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="9" rx="8" ry="3"/><path d="M4 9v7c0 1.7 3.6 3 8 3s8-1.3 8-3V9"/><path d="m14 3-3 6M20 2l-6 7"/></svg> Studio</button>
   <button class="btn ghost" id="open-batch" title="Procesar varias canciones con una plantilla"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg> Lote</button>
   <button class="btn ghost" id="help" title="Ver la guía rápida"><svg class="ico" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><path d="M12 17v.5"/></svg> Guía</button>
 </header>
@@ -204,6 +205,9 @@
 
 <!-- asistente para agregar capas y bloques -->
 <dialog id="wiz" class="wizard"></dialog>
+
+<!-- Studio de redobles -->
+<dialog id="studio" class="studio"></dialog>
 
 <!-- elegir una opción (p. ej. agregar al proyecto o empezar uno nuevo) -->
 <dialog id="choice" class="choice"></dialog>

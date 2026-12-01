@@ -72,17 +72,17 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
   Shortening the block keeps the curve and cuts it, so a two-bar slow-down can stop after one bar. It also takes
   reverb, echo and a filter like any other block.
 - Drum fills, added from the Layers panel with "+ Remate". A pattern fills up and lands hard on the chosen bar,
-  for example the chorus. There are four kinds, typical of reggaeton.
-  - Kick, with 10 patterns, from dembow fills and quarter notes into sixteenths to triplets and a ritardando.
-  - Snare roll, with 5 patterns, from the classic dembow roll into thirty-seconds to triplets and accents.
+  for example the chorus. There are three kinds, typical of reggaeton.
+  - Kick, with 11 patterns, from dembow fills and quarter notes into sixteenths to triplets, a ritardando and
+    eighths into sixteenths that close on the «and» of 4.
+  - Snare roll, with 5 snare-only patterns, from the classic dembow roll into thirty-seconds to triplets and
+    accents.
   - Full dembow, with 5 patterns where kick and snare play a dembow that fills up, doubles or stops short.
-  - Hi-hats, with 3 patterns of fast rolls in the style of newer reggaeton and Latin trap.
 
   Every pattern can be heard in [media/remates](media/remates/README.md). The sounds come from the samples of
   your pack (one-shots from a drum kit sound best) or from the song's own drums. Samples are trimmed so they hit
   right on time. A fill lasts from a quarter bar up to four bars, and the ending stays the same at any length.
-  By default the song's drums are muted while it plays (except under hi-hats), and you can keep the snare and
-  hi-hats underneath so it never sounds empty.
+  By default the song's drums are muted while it plays.
 
 ### Tempo and key
 - Change the BPM of the whole result while keeping the key (Rubber Band).
@@ -273,6 +273,29 @@ moves the position to the exact start of the sound.
 Effect folders are detected automatically. Any folder next to the project whose name contains "efecto", "fx"
 or "sample" is used, and you can also list folders in `settings.json` (see [Configuration](#configuration)).
 
+
+### Drum fill Studio
+
+The **Studio** button at the top opens an editor for drum fills, also reachable from the drum button in every
+fill card.
+
+1. On the left are the fills grouped by kind (kick, snare and dembow), with your own marked with a star.
+2. The sequencer has a row for the kick and one for the snare, and a column for each beat. The menu of each
+   beat splits it into quarter notes, eighths, triplets, sixteenths, sextuplets or thirty-seconds, which is how
+   a fill speeds up. The last column is the hit on the 1 where the fill lands.
+3. Click or drag along a row to add hits, with the intensity picked above (soft, medium or loud). Click a hit to
+   remove it. Drag a hit up or down, or use the mouse wheel, to set its intensity, which is shown as a
+   percentage. "Crescendo" makes the hits grow evenly and "Igualar" (even out) sets them all to the same level.
+4. Pick the length (1 to 4 bars), the kick and snare samples and the BPM. "Escuchar" (listen) plays it, with a
+   mark that follows each beat, and "Repetir" (repeat) loops it while you edit.
+5. The bar at the top has New, Duplicate, Delete, Undo and Redo, Save and "Agregar al arreglo" (add to the
+   arrangement). An orange dot means there are unsaved changes. A fill that comes with the app is never
+   changed, it is saved as your own copy, and only your own fills can be deleted. The kind is set by itself,
+   kick only, snare only or both (dembow).
+6. Shortcuts inside the Studio are Space to listen, Ctrl + Z and Ctrl + Y to undo and redo, and Ctrl + S to save.
+
+Your fills appear in the pattern menu of the fill cards and are kept in `fills.json`.
+
 ### Batch processing
 
 Click "Lote" (batch), choose a template, search for songs or a folder, add them and click "Procesar".
@@ -339,13 +362,14 @@ You can create a `settings.json` file next to `server.py`.
 
 `rekordbox_anlz` is only needed if rekordbox keeps its analysis files somewhere other than the default
 folder. `fill_samples` sets the kick and snare that new drum fills use. Without it, the app picks the first
-sample from folders named KICK, SNARE or SHAKER in your pack, and it always remembers the last one you choose
+sample from folders named KICK or SNARE in your pack, and it always remembers the last one you choose
 in a fill card. Without rekordbox installed, the app simply uses its own beat detection.
 
 | File or folder | Contents |
 |---|---|
 | `cache/` | Stems and analysis for each song. Safe to delete to free up space. |
 | `templates.json` | Templates saved by the user. |
+| `fills.json` | Drum fills created in the Studio. |
 | `uploads/` | Copies of files dragged into the window. |
 | `settings.json` | Optional configuration (see above). |
 
@@ -362,11 +386,12 @@ engine/
   render.py          Project rendering with the tempo map, blocks, layers, FX and master
   stretch.py         Time-stretching and tempo ramps with Rubber Band, with caching
   dsp.py             Limiter, filters, echo, drum rolls and generated effects
+  fills.py           Drum fills (built-in and from the Studio) and their audio
   templates.py       Built-in templates and conversion to and from projects
   rekordbox.py       rekordbox XML writer
 static/
   index.html, style.css
-  js/                Interface (ES modules) with the app, timeline, waveform view and player
+  js/                Interface (ES modules) with the app, timeline, waveform view, player and fill Studio
 docs/img/            README screenshots
 media/remates/       Audio examples of every drum fill pattern
 instalar.bat         Windows installer

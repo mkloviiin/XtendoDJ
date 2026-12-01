@@ -290,9 +290,8 @@ def gen_kickfill(hit, beat_len, pid, length_beats=None):
     return out, remate
 
 
-# ---------------------------------------------------------------- remates: caja, dembow e hi-hats
-# Cada patrón: eventos (beat, voz, intensidad) antes del golpe final, que cae en `len` (el «1» elegido).
-# Voces: kick, snare, hat.
+# ---------------------------------------------------------------- ayudas para armar redobles (ver fills.py)
+# Eventos (beat, voz, intensidad) antes del golpe final, que cae en `len` (el «1» elegido).
 def _ev(voice, beats, v0=0.6, v1=1.0):
     n = max(1, len(beats) - 1)
     return [(float(b), voice, v0 + (v1 - v0) * k / n) for k, b in enumerate(beats)]
@@ -312,77 +311,6 @@ def _alt(beats, a, b, v0=0.6, v1=1.0):
     return [(float(x), a if k % 2 == 0 else b, v0 + (v1 - v0) * k / n) for k, x in enumerate(beats)]
 
 
-FILLS = {
-    "kick": {"name": "Bombo", "default": "A", "final": ("kick",), "patterns": KICK_PATTERNS},
-    "snare": {"name": "Redoble de caja", "default": "A", "final": ("kick", "snare"), "patterns": {
-        "A": {"name": "Clásico: dembow → corcheas → semicorcheas → fusas", "len": 8,
-              "events": _ev("kick", list(range(8)), 0.75, 0.8)
-              + _ev("snare", [0.75, 1.5, 2.75, 3.5], 0.5, 0.6)
-              + _ev("snare", [4, 4.5, 5, 5.5] + [6 + k / 4 for k in range(6)] + [7.5 + k / 8 for k in range(4)], 0.6, 1.0)},
-        "B": {"name": "Semicorcheas que crecen (1 compás)", "len": 4, "events": _ev("snare", [k / 4 for k in range(16)], 0.3, 1.0)},
-        "C": {"name": "Dembow y semicorcheas al final (1 compás)", "len": 4,
-              "events": _ev("kick", [0, 1, 2, 3], 0.75, 0.8) + _ev("snare", [0.75, 1.5, 2.75], 0.55, 0.65)
-              + _ev("snare", [3, 3.25, 3.5, 3.75], 0.7, 1.0)},
-        "D": {"name": "Tresillos: dembow → tresillos → seisillos", "len": 8,
-              "events": _ev("kick", list(range(8)), 0.75, 0.8) + _ev("snare", [0.75, 1.5, 2.75, 3.5], 0.5, 0.6)
-              + _ev("snare", [4 + k / 3 for k in range(9)] + [7 + k / 6 for k in range(6)], 0.6, 1.0)},
-        "E": {"name": "Acentos en cada tiempo y fusas al final (1 compás)", "len": 4,
-              "events": [(k / 4, "snare", 0.95 if k % 4 == 0 else 0.45) for k in range(12)] + _ev("snare", [3 + k / 8 for k in range(8)], 0.6, 1.0)},
-    }},
-    "dembow": {"name": "Dembow completo", "default": "A", "final": ("kick", "snare"), "patterns": {
-        "A": {"name": "Dembow que se llena", "len": 8,
-              "events": _dembow(1) + _dembow(0.5, 4) + [(6, "kick", 0.9), (7, "kick", 0.95)] + _ev("snare", [6 + k / 4 for k in range(8)], 0.6, 1.0)},
-        "B": {"name": "Dembow con bombo doble", "len": 8,
-              "events": _dembow(1) + _dembow(1, 4) + [(4.5, "kick", 0.8), (5.5, "kick", 0.8), (6.5, "kick", 0.85)] + _ev("kick", [7 + k / 4 for k in range(4)], 0.8, 1.0)},
-        "C": {"name": "Corto: dembow y bombo/caja alternados (1 compás)", "len": 4,
-              "events": _dembow(0.5) + _alt([2 + k / 4 for k in range(8)], "kick", "snare", 0.6, 1.0)},
-        "D": {"name": "Dembow y bombo con caja juntos al final", "len": 8,
-              "events": _dembow(1) + _dembow(0.5, 4) + [(6 + k / 4, v, 0.6 + 0.4 * k / 7) for k in range(8) for v in ("kick", "snare")]},
-        "E": {"name": "Dembow con corte (un tiempo en silencio antes del remate)", "len": 8,
-              "events": [e for e in _dembow(2) if e[0] < 7]},
-    }},
-    "hats": {"name": "Hi-hats", "default": "A", "final": ("kick", "hat"), "patterns": {
-        "A": {"name": "Corcheas → semicorcheas → fusas", "len": 8,
-              "events": _ev("hat", [k / 2 for k in range(8)] + [4 + k / 4 for k in range(12)] + [7 + k / 8 for k in range(8)], 0.5, 1.0)},
-        "B": {"name": "Rollo trap (tresillos y fusas, 1 compás)", "len": 4,
-              "events": _ev("hat", [0, 0.5, 1, 1 + 1 / 6, 1 + 2 / 6, 1.5, 2, 2.25, 2.5, 2.75] + [3 + k / 8 for k in range(8)], 0.55, 1.0)},
-        "C": {"name": "Acelera parejo (1 compás)", "len": 4, "events": None, "accel": ("hat", 4)},
-    }},
-}
-FILL_DEFAULT_DUCK = {"kick": "drums", "snare": "drums", "dembow": "drums", "hats": "none"}
-
-
-def fill_pattern(inst, pid):
-    spec = FILLS.get(inst) or FILLS["kick"]
-    if spec is FILLS["kick"]:
-        return kick_pattern(pid)
-    pat = spec["patterns"].get(pid) or spec["patterns"][spec["default"]]
-    if pat["events"] is None:   # «acelera parejo»: se calcula al usarlo
-        voice, n = pat["accel"]
-        pat["events"] = _ev(voice, _accel_beats(n, 0.5, 0.0625), 0.5, 1.0)
-    return pat
-
-
-def fill_events(inst, pid, length_beats=None):
-    """Golpes del remate (beat, voz, intensidad) para un largo dado, con el golpe final fijo al final:
-    más corto = suena solo el final del patrón; más largo = se repite su primer compás adelante."""
-    if (inst or "kick") == "kick":
-        times, total = kick_times(pid, length_beats)
-        return [(t, "kick", 0.8 + 0.2 * t / total) for t in times], total
-    pat = fill_pattern(inst, pid)
-    plen, ev = pat["len"], pat["events"]
-    total = float(length_beats or plen)
-    if total <= plen:
-        cut = plen - total
-        out = [(b - cut, v, g) for b, v, g in ev if b >= cut - 1e-9]
-    else:
-        extra = total - plen
-        base = [e for e in ev if e[0] < 4] or [(0, ev[0][1], 0.6)]
-        out = [(k * 4 + b, v, g * 0.85) for k in range(int(np.ceil(extra / 4))) for b, v, g in base if k * 4 + b < extra - 1e-9]
-        out += [(b + extra, v, g) for b, v, g in ev]
-    return out, total
-
-
 def synth_hat(n=None, seed=3):
     """Hi-hat cerrado sintético (por si la canción no tiene hi-hats claros)."""
     n = n or int(0.09 * SR)
@@ -391,38 +319,6 @@ def synth_hat(n=None, seed=3):
     x = highpass(highpass(x, 7000), 7000) * np.exp(-np.arange(n) / (0.018 * SR)).astype(np.float32)
     x /= np.abs(x).max() + 1e-9
     return np.stack([x, x]) * 0.7
-
-
-def gen_fill(hits, beat_len, inst, pid, length_beats=None):
-    """Remate con cualquier instrumento: `hits` = {voz: audio}. Cada golpe dura hasta el siguiente de
-    la misma voz. Al final, el golpe fuerte en el «1». Devuelve (audio, muestra donde cae el remate)."""
-    spec = FILLS.get(inst) or FILLS["kick"]
-    events, total = fill_events(inst, pid, length_beats)
-    events = sorted(events + [(total, v, 1.1 if v == "kick" else 0.85) for v in spec["final"]])
-    hits = {v: (punch(h) * (1.0 if inst == "kick" else 0.85) if v == "kick" else h / (np.abs(h).max() + 1e-9) * 0.7)
-            for v, h in hits.items()}
-    remate = int(round(total * beat_len))
-    L = max(h.shape[1] for h in hits.values())
-    out = np.zeros((2, remate + L), np.float32)
-    by_voice = {}
-    for t, v, g in events:
-        by_voice.setdefault(v, []).append((t, g))
-    for v, evs in by_voice.items():
-        h = hits.get(v)
-        if h is None:
-            continue
-        for j, (t, g) in enumerate(evs):
-            last = j == len(evs) - 1
-            m = h.shape[1] if last else min(h.shape[1], int(round((evs[j + 1][0] - t) * beat_len)))
-            if m < 16:
-                continue
-            seg = h[:, :m].copy()
-            fi, fo = min(16, m // 4), min(220, m // 3)
-            seg[:, :fi] *= np.linspace(0, 1, fi, dtype=np.float32)
-            seg[:, m - fo:] *= np.linspace(1, 0, fo, dtype=np.float32)
-            p = int(round(t * beat_len))
-            out[:, p:p + m] += seg * g
-    return out, remate
 
 
 def _impulse(rt60, seed=7):

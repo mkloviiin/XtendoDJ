@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
+import numpy as np
 import soundfile as sf
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -24,7 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from engine import audio, music, rekordbox, store, templates
-from engine.dsp import DEFAULT_KICK, FILL_DEFAULT_DUCK, FILLS, GENERATED, KICK_PATTERNS, fill_pattern, peaks
+from engine import fills
+from engine.dsp import DEFAULT_KICK, GENERATED, KICK_PATTERNS, peaks
 from engine.render import ROLE_NAMES, ROLES, render
 
 ROOT = Path(__file__).resolve().parent
@@ -119,7 +121,7 @@ class Fx(BaseModel):
     pattern: Optional[str] = None          # remate de bombo: patrón (ver dsp.KICK_PATTERNS)
     length: Optional[float] = Field(None, ge=0.25, le=4)   # remate de bombo: largo en compases
     accomp: Optional[str] = None           # remate de bombo: none | kit (caja y hi-hats de la canción)
-    inst: Optional[str] = None             # remate: kick | snare | dembow | hats (ver dsp.FILLS)
+    inst: Optional[str] = None             # remate: kick | snare | dembow (ver engine/fills.py)
     kick_path: Optional[str] = None        # remate de caja/dembow: bombo de un sample del pack
 
 
@@ -218,7 +220,7 @@ def check_project(p: Project):
 
 def check_fx(f):
     needs_file = f["kind"] == "sample" or (f["kind"] in ("repeat", "kickfill") and f["src"] == "sample")
-    if f["kind"] == "kickfill" and (f.get("inst") or "kick") not in FILLS:
+    if f["kind"] == "kickfill" and (f.get("inst") or "kick") not in fills.TYPES:
         raise HTTPException(400, f"Remate desconocido: {f.get('inst')}")
     if f.get("kick_path") and not Path(f["kick_path"]).is_file():
         raise HTTPException(400, f"No encuentro el bombo: {f['kick_path']}")
@@ -338,10 +340,81 @@ def config():
             "kick_patterns": {k: {"name": v["name"], "len": v["len"]} for k, v in KICK_PATTERNS.items()},
             "default_kick": DEFAULT_KICK,
             "fill_samples": {k: v for k, v in (s.get("fill_samples") or {}).items() if v and Path(v).is_file()},
-            "fill_types": {k: {"name": v["name"], "default": v["default"], "duck": FILL_DEFAULT_DUCK[k],
-                               "patterns": {pid: {"name": fill_pattern(k, pid)["name"], "len": fill_pattern(k, pid)["len"]}
-                                            for pid in v["patterns"]}}
-                           for k, v in FILLS.items()}}
+            "fill_types": fill_types()}
+
+
+def fill_types():
+    """Tipos de redoble con sus patrones (los de la app y los del usuario) para las tarjetas."""
+    return {k: {"name": fills.TYPES[k], "default": fills.DEFAULT[k], "duck": fills.DEFAULT_DUCK[k],
+                "patterns": {p["id"]: {"name": p["name"], "len": p["len"], "mine": not p["builtin"]} for p in pats}}
+            for k, pats in fills.all_patterns().items()}
+
+
+# ---------------------------------------------------------------- Studio de redobles
+class FillPattern(BaseModel):
+    id: Optional[str] = None
+    name: str = "Mi redoble"
+    len: float = 8
+    events: list = []
+    final: List[str] = []
+
+
+class FillPreviewReq(BaseModel):
+    pattern: FillPattern
+    bpm: float = Field(95, gt=40, lt=250)
+    kick_path: Optional[str] = None      # sample del pack para el bombo (si no, el de la canción)
+    snare_path: Optional[str] = None     # sample del pack para la caja (si no, la de la canción)
+    tid: Optional[str] = None
+    tail_beats: float = Field(1.5, ge=0, le=8)   # silencio después del remate (4 = un compás, para repetir en loop)
+
+
+@app.get("/api/fills")
+def fills_list():
+    return {"patterns": fills.all_patterns(), "types": fills.TYPES, "fill_types": fill_types()}
+
+
+@app.post("/api/fills")
+def fills_save(p: FillPattern):
+    d = p.model_dump()
+    if d.get("id") and not str(d["id"]).startswith("U"):
+        d["id"] = None   # los de la app no se modifican: se guarda una copia del usuario
+    try:
+        saved = fills.save(d)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"pattern": saved, "fill_types": fill_types()}
+
+
+@app.delete("/api/fills/{pid}")
+def fills_delete(pid: str):
+    if not pid.startswith("U"):
+        raise HTTPException(400, "Los redobles que trae la app no se pueden borrar")
+    fills.delete(pid)
+    return {"fill_types": fill_types()}
+
+
+@app.post("/api/fills/preview")
+def fills_preview(req: FillPreviewReq):
+    """Escuchar un redoble del Studio (aunque no esté guardado) con los sonidos elegidos."""
+    try:
+        pat = fills.clean(req.pattern.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    from engine.render import drum_sample, kick_hit, fill_hits
+    beat_len = 60.0 / req.bpm * audio.SR
+    for pth in (req.kick_path, req.snare_path):
+        if pth and not Path(pth).is_file():
+            raise HTTPException(400, f"No encuentro el sonido: {pth}")
+    f = {"kind": "kickfill", "inst": "dembow", "tid": req.tid, "bar": None,
+         "src": "sample" if req.snare_path else "song", "path": req.snare_path, "kick_path": req.kick_path}
+    if not req.tid and not (req.kick_path and req.snare_path):
+        raise HTTPException(400, "Elige un sonido del pack para el bombo y la caja, o abre una canción")
+    hits = fill_hits(f, beat_len)
+    x, roff = fills.generate(hits, beat_len, pat)
+    y = np.zeros((2, roff + int(round(beat_len * max(req.tail_beats, 1.0)))), np.float32)
+    m = min(y.shape[1], x.shape[1])
+    y[:, :m] += x[:, :m]
+    return Response(wav_bytes(y), media_type="audio/wav")
 
 
 @app.get("/api/library")
