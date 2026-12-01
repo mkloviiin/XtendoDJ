@@ -22,7 +22,11 @@ def S(anchor, mask, target, **kw):
 # Las que llevan outro lo dicen en el nombre.
 OUTRO_DJ32 = [S("outro_loop", "DBO", 8), S("outro_loop", "DB", 8), S("outro_loop", "D", 16)]
 
+DEFAULT = "dj8"   # la que se aplica al abrir una canción
+
 BUILTIN = [
+    {"id": "dj8", "name": "DJ 8 Base · batería + bajo + melodía",
+     "intro": [{"anchor": "intro_loop", "offset": 0.0, "bars": 8.0, "repeat": 1, "mask": "DBO"}]},
     {"id": "dj32", "name": "DJ 32 · batería → +bajo → +melodía",
      "intro": [S("intro_loop", "D", 16), S("intro_loop", "DB", 8), S("intro_loop", "DBO", 8)]},
     {"id": "hype32", "name": "Hype 32 · batería + coro acapella + redoble",

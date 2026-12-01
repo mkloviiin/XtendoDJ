@@ -41,7 +41,8 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 
 ### Arreglo por bloques
 - Intro, canción y outro se arman con loops de compases, cada uno con su inicio, largo, repeticiones y stems.
-- Plantillas incluidas (DJ 32, DJ 16, Hype, solo batería, instrumental) y plantillas propias.
+- Plantillas incluidas (DJ 8 Base, DJ 32, DJ 16, Hype, solo batería, instrumental) y plantillas propias.
+  DJ 8 Base, ocho compases de batería, bajo y melodía sin voz, se aplica al abrir una canción.
   Por defecto se arma solo la intro y la canción sigue hasta su final natural. La outro es opcional y se agrega
   con las plantillas "con outro" o con bloques a mano.
 - El editor de estructura divide la canción por secciones para quitar, repetir o reordenar partes.
@@ -98,6 +99,8 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
   instrumental de otro tema.
 - Las capas se ajustan solas al tempo del proyecto y la app sugiere una transposición a un tono compatible
   según la rueda Camelot.
+- Al agregar una canción, una línea bajo el título de la canción principal indica si su tonalidad es la misma,
+  compatible o no compatible, y cuántos semitonos transponerla para que calce.
 
 ### Intro Hype
 - Plantillas que ponen el coro en acapella sobre la batería de la intro, con reverb y eco en la voz y un
@@ -265,8 +268,7 @@ Presiona **+ Efecto** en el cuadro Efectos. La ventana tiene dos pestañas, Gene
 samples), y todos los sonidos se pueden escuchar antes. Los remates de batería abren la misma ventana desde
 **+ Remate** en el cuadro Capas. En "Dónde va" eliges el momento
 (inicio de la canción, cuando entra la canción después de la intro, el coro o el cursor de la línea de tiempo)
-y si el efecto termina justo ahí, para que suene antes, o empieza ahí. La tarjeta del efecto también tiene un
-botón "Antes de la canción".
+y si el efecto termina justo ahí, para que suene antes, o empieza ahí.
 
 Las repeticiones que se frenan o aceleran son bloques de la intro. Se agregan con "+ Bloque" en la Intro,
 eligiendo como tipo "Repetición que se frena" o "Repetición que acelera". En su tarjeta puedes elegir el

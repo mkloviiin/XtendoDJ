@@ -40,7 +40,8 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
 
 ### Arrangement
 - Intro, song and outro built from loops of bars, each with its own start, length, repeats and active stems.
-- Built-in templates (DJ 32, DJ 16, Hype, drums only, instrumental) and your own saved templates.
+- Built-in templates (DJ 8 Base, DJ 32, DJ 16, Hype, drums only, instrumental) and your own saved templates.
+  DJ 8 Base, eight bars of drums, bass and melody without vocals, is applied when a song is opened.
   By default only the intro is built and the song plays through to its natural ending. Outros are optional,
   through the "con outro" templates or blocks added by hand.
 - A structure editor splits the song into sections so you can remove, repeat or reorder parts.
@@ -95,6 +96,8 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
   track's instrumental.
 - Layers are stretched to the project tempo automatically, and the app suggests a transposition to a
   compatible key based on the Camelot wheel.
+- When a song is added, a line under the main song's title says whether its key is the same, compatible or not
+  compatible, and by how many semitones to transpose it so it fits.
 
 ### Hype intro
 - Templates place the chorus a cappella over the intro drums, with reverb and echo on the vocal and a drum roll
@@ -262,7 +265,7 @@ samples), and every sound can be previewed. Drum fills open the same window from
 panel.
 Under "Dónde va" (where it goes) you choose the moment (start of the song, where the song comes in after the
 intro, the chorus or the timeline cursor) and whether the effect ends right there, so it plays before, or starts
-there. The effect card also has an "Antes de la canción" (before the song) button.
+there.
 
 The slow-down and speed-up repeats are intro blocks. Add them with "+ Bloque" in the Intro and pick
 "Repetición que se frena" or "Repetición que acelera" as the type. In the block card you can pick the exact

@@ -118,6 +118,13 @@ kbd { font: 10px/1 var(--f-mono); padding: 2px 5px; border-radius: 2px; border: 
 .eyebrow { font-family: var(--f-cond); font-size: 12px; font-weight: 600; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }
 .titles h1 { font-size: 40px; text-transform: uppercase; }
 #t-artist { margin-top: 2px; color: #a5a5ad; }
+.t-mix { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
+.t-mix:empty { display: none; }
+.mixline { display: flex; align-items: flex-start; gap: 7px; font-size: 13px; color: #a5a5ad; }
+.mixline .ico { margin-top: 3px; color: #9be37a; }
+.mixline b { color: var(--text); font-weight: 600; }
+.mixline.warn-key { color: #ffb58a; }
+.mixline.warn-key .ico { color: var(--accent); }
 .stats { display: flex; flex-wrap: wrap; gap: 1px; background: var(--line2); border: 1px solid var(--line2); border-radius: var(--r); overflow: hidden; }
 .stat { background: var(--card); padding: 8px 16px; min-width: 104px; }
 .stat label { display: block; font-family: var(--f-cond); font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; }

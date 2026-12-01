@@ -339,6 +339,7 @@ def config():
             "generated_fx": {k: {"name": v[0], "align": v[2]} for k, v in GENERATED.items()},
             "kick_patterns": {k: {"name": v["name"], "len": v["len"]} for k, v in KICK_PATTERNS.items()},
             "default_kick": DEFAULT_KICK,
+            "default_template": templates.DEFAULT,
             "fill_samples": {k: v for k, v in (s.get("fill_samples") or {}).items() if v and Path(v).is_file()},
             "fill_types": fill_types()}
 
@@ -446,20 +447,40 @@ def analyze(req: PathReq):
     p = Path(req.path)
     if not p.is_file() or p.suffix.lower() not in audio.AUDIO_EXT:
         raise HTTPException(400, "Archivo de audio no válido.")
-    jid = new_job()
+    jid = new_job(message="En espera (termina otra canción que se está analizando)…")
+
+    def progress(pr, msg):
+        if jobs[jid].get("cancel"):   # se eligió otra canción: se deja de analizar esta
+            raise Cancelled()
+        jobs[jid].update(progress=pr, message=msg)
 
     def run():
         try:
-            tid = store.analyze(p, lambda pr, msg: jobs[jid].update(progress=pr, message=msg))
+            progress(0.0, "Iniciando…")
+            tid = store.analyze(p, progress)
             t = store.get(tid)
             rb = t.auto_rekordbox(settings().get("rekordbox_anlz"))
             jobs[jid].update(state="done", tid=tid, progress=1.0, rekordbox=rb_message(rb) if rb else None)
+        except Cancelled:
+            jobs[jid].update(state="cancelled", message="Cancelado")
         except Exception as e:
             traceback.print_exc()
             jobs[jid].update(state="error", message=str(e))
 
     executor.submit(run)
     return {"job": jid}
+
+
+class Cancelled(Exception):
+    pass
+
+
+@app.post("/api/job/{jid}/cancel")
+def job_cancel(jid: str):
+    """Cancela un análisis (por ejemplo, si se eligió otra canción mientras cargaba)."""
+    if jid in jobs and jobs[jid]["state"] == "running":
+        jobs[jid]["cancel"] = True
+    return {"ok": True}
 
 
 @app.get("/api/job/{jid}")

@@ -375,6 +375,7 @@ function renderAll() {
   $('#normalize').checked = !!p.master?.normalize;
   $('#lufs').value = p.master?.lufs ?? -9;
   $('#undo').disabled = S.history.length < 2; $('#redo').disabled = !S.future.length;
+  renderMixInfo();
   // línea de tiempo
   S.lastPre = L.pre;
   timeline.set({ items: L.items, tm: L.tmv, pre: L.pre, pad: 240 / p.bpm, duration: L.duration, peaks: S.prev?.peaks || null, rate: S.prev?.peak_rate || 100, stale: S.stale, cursor: S.tlCursor + L.pre });
@@ -608,10 +609,7 @@ function fxCard(i, f) {
         : gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>` : ''}
       <span>Vol <input class="f-gain" type="number" step="1" value="${f.gain_db || 0}"> dB</span>
     </div>
-    <div class="row">
-      <button class="btn ghost small before" title="Ubica el efecto para que termine justo donde empieza la canción">Antes de la canción</button>
-      ${fxBeforeStart(f) ? '<span class="hint">Suena antes del inicio de la canción</span>' : ''}
-    </div>
+    ${fxBeforeStart(f) ? '<div class="row"><span class="hint">Suena antes del inicio de la canción</span></div>' : ''}
     ${rep ? `<div class="row">
       <select class="f-dir">${opt([['slow', 'Se frena (rápido → tempo)'], ['fast', 'Acelera (tempo → rápido)']], f.direction || 'slow')}</select>
       <select class="f-src">${opt([['song', 'Sonido de una canción'], ['sample', 'Sonido del pack']], f.src || 'song')}</select>
@@ -689,11 +687,6 @@ function fxCard(i, f) {
   num('.f-bars', v => f.bars = v);
   num('.f-gain', v => f.gain_db = v);
   $('.f-sec', el).onchange = e => { f.sec = e.target.value; changed(); };
-  $('.before', el).onclick = () => {
-    const first = ROLES.find(r => S.proj[r].length) || 'song';
-    Object.assign(f, { align: 'end', sec: first, at: 0 });
-    changed(); toast('El efecto termina justo donde empieza la canción; el archivo exportado empieza con él');
-  };
   const fa = $('.f-align', el); if (fa) fa.onchange = e => { f.align = e.target.value; changed(); };
   $('.dup', el).onclick = () => { S.proj.fx.splice(i + 1, 0, structuredClone(f)); changed(); };
   $('.del', el).onclick = () => { S.proj.fx.splice(i, 1); S.selected = null; changed(); };
@@ -925,9 +918,9 @@ $('#export').onclick = async () => {
 async function loadTemplates(selectId) {
   S.templates = await api.get('/api/templates');
   for (const id of ['#tpl-select', '#b-tpl']) {
-    const sel = $(id), cur = selectId || sel.value || 'dj32';
+    const sel = $(id), cur = selectId || sel.value || S.config.default_template;
     sel.innerHTML = S.templates.map(t => `<option value="${esc(t.id)}">${t.builtin ? '' : 'Mía · '}${esc(t.name)}</option>`).join('');
-    sel.value = S.templates.some(t => t.id === cur) ? cur : 'dj32';
+    sel.value = S.templates.some(t => t.id === cur) ? cur : S.config.default_template;
   }
   updateTplDel();
 }
@@ -953,7 +946,7 @@ $('#tpl-save').onclick = async () => {
 $('#tpl-del').onclick = async () => {
   const id = $('#tpl-select').value, t = S.templates.find(t => t.id === id);
   if (!t || !confirm(`¿Borrar la plantilla «${t.name}»?`)) return;
-  await api.del(`/api/templates/${encodeURIComponent(id)}`); await loadTemplates('dj32');
+  await api.del(`/api/templates/${encodeURIComponent(id)}`); await loadTemplates(S.config.default_template);
 };
 
 // ------------------------------------------------------------------ ventana: agregar efecto
@@ -1306,17 +1299,31 @@ function setProgress(visible, title, p, msg) {
   $('.pbar div', box).style.width = (p * 100) + '%'; $('.ptext', box).textContent = msg;
 }
 
-async function analyzePath(path, name) {
+// Cargas de canciones: si eliges otra mientras una carga, la anterior se cancela (en el servidor también)
+// y solo la última elegida modifica el proyecto.
+const LOAD = { seq: 0, job: null };
+const stale = my => my !== LOAD.seq;
+function cancelLoading() {
+  LOAD.seq++;
+  if (LOAD.job) { api.post(`/api/job/${LOAD.job}/cancel`, {}).catch(() => { }); LOAD.job = null; }
+}
+
+async function analyzePath(path, name, my = LOAD.seq) {
   setProgress(true, name || path.split(/[\\/]/).pop(), 0, 'Iniciando…');
   try {
     const { job } = await api.postJSON('/api/analyze', { path });
+    if (stale(my)) { api.post(`/api/job/${job}/cancel`, {}).catch(() => { }); return null; }
+    LOAD.job = job;
     let st;
     while (true) {
       st = await api.get(`/api/job/${job}`);
+      if (stale(my)) return null;
       setProgress(true, null, st.progress, st.message);
       if (st.state !== 'running') break;
       await new Promise(r => setTimeout(r, 400));
     }
+    if (LOAD.job === job) LOAD.job = null;
+    if (st.state === 'cancelled') return null;
     if (st.state === 'error') throw new Error(st.message);
     if (st.rekordbox) setTimeout(() => toast(st.rekordbox), 1500);   // se usó la grilla de rekordbox
     setProgress(true, null, 1, 'Cargando audio…');
@@ -1324,49 +1331,58 @@ async function analyzePath(path, name) {
   } finally { /* el llamador oculta el progreso */ }
 }
 
-async function loadTrackData(tid) {
+async function fetchTrackData(tid) {
   const info = await api.get(`/api/track/${tid}`);
   const peaks = Object.fromEntries(Object.entries(info.peaks).map(([k, v]) => [k, Uint8Array.from(v)]));
   delete info.peaks;
   const buf = await player.load(`/api/track/${tid}/mix`);
-  S.tracks[tid] = { info, peaks, buf };
-  return S.tracks[tid];
+  return { info, peaks, buf };
 }
+async function loadTrackData(tid) { return (S.tracks[tid] = await fetchTrackData(tid)); }
 
 async function openPath(path, name, mode = 'new') {
+  cancelLoading();                      // si había otra canción cargando, se cancela
+  const my = LOAD.seq;
   player.stop();
   if (mode === 'new' || !S.proj) showOnly('#empty');
   try {
-    const tid = await analyzePath(path, name);
+    const tid = await analyzePath(path, name, my);
+    if (!tid || stale(my)) return;
     if (mode === 'add' && S.proj) {
-      S.lastAddedTid = tid;
       if (S.tracks[tid]) { setProgress(false); showSource(tid); return toast('Esa canción ya está en el proyecto'); }
-      await loadTrackData(tid);
+      const data = await fetchTrackData(tid);
+      if (stale(my)) return;
+      S.tracks[tid] = data; S.lastAddedTid = tid;
       setProgress(false);
-      renderTabs(); showSource(tid);
-      const i = T(tid).info, mk = mainInfo().key;
-      toast(`«${i.title}» agregada (${i.grid.bpm.toFixed(1)} BPM, ${i.key?.name || '?'}${i.key ? ' · ' + i.key.camelot : ''}). Selecciona compases y usa «Acapella» o «Capa». Se ajusta sola al tempo${mk ? ' y al tono' : ''}.`);
+      renderTrackInfo(); renderTabs(); showSource(tid);
+      const i = T(tid).info, m = keyMatch(tid);
+      toast(`«${i.title}» agregada (${i.grid.bpm.toFixed(1)} BPM${i.key ? `, ${i.key.name} · ${i.key.camelot}` : ''}). ${m ? m.text + '. ' : ''}Selecciona compases y usa «Acapella» o «Capa»; se ajusta sola al tempo.`, m?.level === 'no');
       store.set('proj2:' + S.mainTid, { proj: S.proj, tids: Object.keys(S.tracks), gridKey: gridKey(S.mainTid) });
     } else {
-      await startProject(tid);
-      setProgress(false);
+      await startProject(tid, my);
+      if (!stale(my)) setProgress(false);
     }
   } catch (e) {
+    if (stale(my)) return;              // error de una carga que ya se reemplazó: no importa
     setProgress(false); toast(e.message, true);
     showOnly(S.proj ? '#editor' : '#empty');
   }
 }
 
-async function startProject(tid) {
-  S.tracks = {}; S.mainTid = tid; S.prev = null; S.prevBuf = null; S.selected = null; S.cursor = 0; S.tlCursor = 0; S.prevCursor = 0;
-  await loadTrackData(tid);
+async function startProject(tid, my = LOAD.seq) {
+  // se carga todo aparte y recién al final se reemplaza el proyecto (si en medio se eligió otra, se descarta)
+  const tracks = { [tid]: await fetchTrackData(tid) };
+  if (stale(my)) return;
   const saved = store.get('proj2:' + tid, null);
   let proj = null;
-  if (saved && saved.gridKey === gridKey(tid)) {
-    for (const t of saved.tids || []) if (t !== tid) { try { await loadTrackData(t); } catch { } }
+  const gk = (g => `${g.bpm.toFixed(4)}:${g.g0.toFixed(4)}`)(tracks[tid].info.grid);
+  if (saved && saved.gridKey === gk) {
+    for (const t of saved.tids || []) if (t !== tid) { try { tracks[t] = await fetchTrackData(t); } catch { } if (stale(my)) return; }
     proj = saved.proj;
   }
-  if (!proj) proj = await api.postJSON(`/api/track/${tid}/template`, { template: 'dj32' });
+  if (!proj) proj = await api.postJSON(`/api/track/${tid}/template`, { template: S.config.default_template });
+  if (stale(my)) return;
+  S.tracks = tracks; S.mainTid = tid; S.prev = null; S.prevBuf = null; S.selected = null; S.cursor = 0; S.tlCursor = 0; S.prevCursor = 0;
   if (repairProject(proj, tid)) toast('Reparé este proyecto guardado: la canción había quedado dentro de la intro o la outro');
   S.proj = proj;
   S.history = []; S.future = [];
@@ -1395,6 +1411,38 @@ function repairProject(p, tid) {
   return false;
 }
 
+// ¿La tonalidad de una canción agregada calza con la principal? (rueda Camelot: misma o vecina = compatible)
+function keyMatch(tid) {
+  const k = T(tid)?.info.key, mk = mainInfo()?.key;
+  if (!k || !mk || tid === S.mainTid) return null;
+  const d = camDist(k.camelot, mk.camelot);
+  let best = null;   // la transposición más chica que la deja compatible
+  for (let s = -6; s <= 6; s++) {
+    const pc = (k.pc + s + 12) % 12, cam = camelot(pc, k.mode), dd = camDist(cam, mk.camelot);
+    if (dd <= 1 && (!best || Math.abs(s) < Math.abs(best.s) || (Math.abs(s) === Math.abs(best.s) && dd < best.d))) best = { s, d: dd, cam, name: keyName(pc, k.mode) };
+  }
+  const level = d === 0 ? 'same' : d === 1 ? 'ok' : 'no';
+  const text = level === 'same' ? `Misma tonalidad que la principal (${mk.camelot})`
+    : level === 'ok' ? `Tonalidad compatible: ${k.camelot} es vecina de ${mk.camelot}`
+    : `Tonalidad no compatible (${k.camelot} con ${mk.camelot})` + (best ? `: transpuesta ${best.s > 0 ? '+' : ''}${best.s} st (${best.name} · ${best.cam}) sí calza` : '');
+  // ¿sus capas ya van transpuestas a algo compatible?
+  const layers = S.proj?.layers.filter(b => b.tid === tid) || [];
+  const fixed = level === 'no' && layers.length && layers.every(b => camDist(camelot((k.pc + (+b.semis || 0) + 12) % 12, k.mode), mk.camelot) <= 1);
+  return { level, text, best, fixed };
+}
+function renderMixInfo() {
+  const box = $('#t-mix'); if (!box || !S.mainTid) return;
+  box.replaceChildren(...Object.keys(S.tracks).filter(t => t !== S.mainTid).map(t => {
+    const i = T(t).info, m = keyMatch(t), d = document.createElement('div');
+    const ok = !m || m.level !== 'no' || m.fixed;
+    d.className = 'mixline' + (ok ? '' : ' warn-key');
+    d.innerHTML = `${ic(ok ? 'check' : 'alert', 13)}<span><b></b> · <span class="k"></span></span>`;
+    $('b', d).textContent = i.title;
+    $('.k', d).textContent = m ? m.text + (m.fixed ? ' (tus capas de esta canción ya van transpuestas a una compatible)' : '') : 'sin tonalidad detectada';
+    return d;
+  }));
+}
+
 function renderTrackInfo() {
   const i = mainInfo();
   $('#t-title').textContent = i.title;
@@ -1403,6 +1451,7 @@ function renderTrackInfo() {
   $('#t-key').textContent = i.key ? `${i.key.name} · ${i.key.camelot}` : '—';
   $('#t-dur').textContent = fmtTime(i.duration);
   document.title = `${i.title} · XtendoDJ`;
+  renderMixInfo();
 }
 
 function renderTabs() {
