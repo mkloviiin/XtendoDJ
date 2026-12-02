@@ -108,6 +108,8 @@ class Fx(BaseModel):
     bars: float = Field(2, gt=0, le=64)
     gain_db: float = Field(0, ge=-30, le=12)
     align: Optional[str] = None
+    offset: Optional[float] = Field(None, ge=0, le=600)  # sample recortado por delante: segundos que se salta
+    keep: Optional[float] = Field(None, gt=0, le=600)    # sample acortado: segundos que suenan (desde offset)
     # repetición que se frena / acelera
     direction: str = "slow"
     src: str = "song"

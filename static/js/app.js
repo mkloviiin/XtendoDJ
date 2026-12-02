@@ -97,9 +97,28 @@ function resizeItem(it, edge, t) {
   const s = L.tm.beatAt(it.t0 - L.pre), e = L.tm.beatAt(it.t1 - L.pre);
   // todo se ajusta al snap elegido (Alt = libre)
   const st = snapStep() || 0.004;
-  if (it.kind === 'fx') {  // efectos generados: cambia la duración
-    b.bars = Math.max(st / 4, snapBeats(edge === 'left' ? e - beat : beat - s) / 4);
-    if (b.kind === 'kickfill') { b.length = clamp(b.bars, 0.25, 4); b.bars = b.length; }
+  if (it.kind === 'fx' && b.kind !== 'kickfill') {
+    // efectos: se acortan (o alargan) por cualquiera de los dos bordes y el otro borde no se mueve
+    const endA = fxAlign(b) === 'end', moveAnchor = (edge === 'left') !== endA;
+    let anchorT;
+    if (b.kind === 'sample') {   // como en un DAW: lo que queda del sonido sigue sonando en el mismo lugar
+      const edgeT = L.tm.time(snapBeats(beat)) + L.pre, full = S.fxDur[b.path] || 1, off = +b.offset || 0, len = it.t1 - it.t0;
+      let nOff = off, nLen = len;
+      if (edge === 'left') { nOff = clamp(off + (edgeT - it.t0), 0, off + len - 0.05); nLen = off + len - nOff; }
+      else nLen = clamp(edgeT - it.t0, 0.05, full - off);
+      const r3 = v => Math.round(v * 1000) / 1000;
+      if (nOff > 0.001) b.offset = r3(nOff); else delete b.offset;
+      if (nOff + nLen < full - 0.01) b.keep = r3(nLen); else delete b.keep;
+      anchorT = endA ? it.t1 + (edge === 'right' ? nLen - len : 0) : it.t0 + (nOff - off);
+    } else {                     // generados: cambia su largo en compases
+      const nb = snapBeats(beat), s2 = edge === 'left' ? Math.min(nb, e - st) : s, e2 = edge === 'right' ? Math.max(nb, s + st) : e;
+      b.bars = clamp((e2 - s2) / 4, st / 4, 64);
+      anchorT = L.tm.time(endA ? e2 : s2) + L.pre;
+    }
+    if (moveAnchor) Object.assign(b, beatToSec(L.tm.beatAt(anchorT - L.pre), L.st));
+  } else if (it.kind === 'fx') {  // remate: cambia su largo (el golpe final no se mueve)
+    b.bars = Math.max(st / 4, snapBeats(e - beat) / 4);
+    b.length = clamp(b.bars, 0.25, 4); b.bars = b.length;
   } else if (edge === 'right') {
     const nb = Math.max(Math.max(MIN_BARS, st / 4), snapBeats(beat - s) / 4);
     if (b.kind === 'repeat') { b.curve = Math.max(+b.curve || b.bars, nb); b.bars = nb; }  // acortar = cortar la curva
@@ -272,12 +291,12 @@ function layout() {
   p.fx.forEach((f, i) => {
     const beat = st[f.sec] + f.at * 4;
     let t0 = tm.time(beat), t1;
-    if (f.kind === 'sample') { const d = S.fxDur[f.path] || 1; if (fxAlign(f) === 'end') { t1 = t0; t0 = t1 - d; } else t1 = t0 + d; }
+    if (f.kind === 'sample') { const d = sampleLen(f); if (fxAlign(f) === 'end') { t1 = t0; t0 = t1 - d; } else t1 = t0 + d; }
     else if (fxAlign(f) === 'end') { t1 = t0; t0 = tm.time(beat - f.bars * 4); }
     else t1 = tm.time(beat + f.bars * 4);
     const gen = f.kind !== 'sample', endA = fxAlign(f) === 'end';
     items.push({ kind: 'fx', lane: f.kind === 'kickfill' ? 'layer' : 'fx', list: 'fx', index: i, key: `fx:${i}`, t0, t1, color: ROLE_COLOR.fx, reps: 1, label: fxLabel(f),
-      draggable: true, resizable: f.kind === 'kickfill' ? { left: true } : { left: gen && endA, right: gen && !endA } });
+      draggable: true, resizable: f.kind === 'kickfill' ? { left: true } : { left: true, right: true } });
   });
   // Espacio previo: efectos que suenan antes del compás 1 (igual que el servidor, máx. 16 beats)
   const pre = Math.min(16 * 60 / p.bpm, Math.max(0, -Math.min(0, ...items.map(i => i.t0))));
@@ -286,6 +305,9 @@ function layout() {
   const end = Math.max(tm.mainEnd + pre, ...items.map(i => i.t1), S.prev && !S.stale ? S.prev.duration : 0);
   return { tm, tmv, pre, st, items, duration: end + 2 };
 }
+// lo que suena de un sample: entero, o acortado (f.keep, en segundos)
+// (recortado por delante: f.offset segundos que se salta)
+const sampleLen = f => { const d = Math.max(0.05, (S.fxDur[f.path] || 1) - (+f.offset || 0)); return f.keep ? Math.min(f.keep, d) : d; };
 const fxAlign = f => (f.kind === 'kickfill' ? 'end' : f.align || (f.kind === 'sample' ? 'start' : f.kind === 'repeat' ? 'end' : S.config.generated_fx[f.kind]?.align || 'start'));
 const REPEAT_NAME = { slow: 'Repetición que se frena', fast: 'Repetición que acelera' };
 const fillType = f => S.config.fill_types[f.inst || 'kick'] || S.config.fill_types.kick;
@@ -349,8 +371,18 @@ function defaultRepeat(dir, extra = {}) {
   return { kind: 'repeat', name: REPEAT_NAME[dir], direction: dir, src: 'song', ...base, hit: 0.5, snap: true, bars: 2, align: 'end', gain_db: 0, ...extra };
 }
 
+// largo de los samples del arreglo que todavía no se conoce (p. ej. al abrir un proyecto guardado)
+const durLoading = new Set();
+function ensureSampleDurations() {
+  const miss = [...new Set((S.proj?.fx || []).filter(f => f.kind === 'sample' && f.path && !S.fxDur[f.path] && !durLoading.has(f.path)).map(f => f.path))];
+  if (!miss.length) return;
+  miss.forEach(p => durLoading.add(p));
+  Promise.all(miss.map(p => player.load(`/api/fx/audio?path=${encodeURIComponent(p)}`).then(b => { S.fxDur[p] = b.duration; }).catch(() => { })))
+    .then(() => { if (S.proj) renderAll(); });
+}
 function renderAll() {
   const p = S.proj;
+  ensureSampleDurations();
   // tarjetas
   for (const list of ROLES) {
     $(`.section[data-sec=${list}] .blocks`).replaceChildren(...(p[list].length ? p[list].map((b, i) => blockCard(list, i, b)) : [emptyHint(list)]));
@@ -606,7 +638,9 @@ function fxCard(i, f) {
         <button class="icon f-studio" title="Abrir este redoble en el Studio para verlo o editarlo" aria-label="Abrir en el Studio">${ic('drum')}</button>
         <span>Patrón <select class="f-kpat">${opt(Object.entries(fillType(f).patterns).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, p.mine ? `${p.name} (mío)` : `${id} · ${p.name}${id === fillType(f).default ? ' (por defecto)' : ''}`]), f.pattern || fillType(f).default)}</select></span>
         <span title="Cuántos compases antes del golpe final empieza el remate. Más corto: suena solo el final del patrón; más largo: se agrega el ritmo base adelante.">largo <input class="f-klen" type="number" min="0.25" max="4" step="${snapBarsStep()}" value="${fmtB(fill(f))}"> c.</span>`
-        : gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>` : ''}
+        : gen ? `<span>largo <input class="f-bars" type="number" step="0.5" min="0.25" value="${f.bars}"> c.</span>`
+        : `<span title="Cuántos segundos del sonido suenan. Vacío o el largo completo = entero. También se acorta arrastrando su borde libre en la línea de tiempo (doble clic en el bloque).">dura <input class="f-keep" type="number" step="0.1" min="0.05" placeholder="${sampleLen(f).toFixed(2)}" value="${f.keep ? +f.keep.toFixed(2) : ''}"> s</span>
+          <span title="Segundos del comienzo del sonido que se saltan (recorte por delante). También se recorta arrastrando su borde izquierdo en la línea de tiempo.">desde <input class="f-off" type="number" step="0.1" min="0" placeholder="0" value="${f.offset ? +f.offset.toFixed(2) : ''}"> s</span>${f.keep || f.offset ? '<button class="btn ghost small f-full" title="Que vuelva a sonar entero">Entero</button>' : ''}`}
       <span>Vol <input class="f-gain" type="number" step="1" value="${f.gain_db || 0}"> dB</span>
     </div>
     ${fxBeforeStart(f) ? '<div class="row"><span class="hint">Suena antes del inicio de la canción</span></div>' : ''}
@@ -659,6 +693,20 @@ function fxCard(i, f) {
     $('.f-klen', el).onchange = e => { f.length = clamp(q4(e.target.value) || 2, 0.25, 4); f.bars = f.length; changed(); };
   }
   const num = (sel, fn) => { const e = $(sel, el); if (e) e.addEventListener('change', ev => { fn(+ev.target.value); changed(); }); };
+  const keepIn = $('.f-keep', el);
+  if (keepIn) keepIn.onchange = e => {
+    const v = +e.target.value, rest = (S.fxDur[f.path] || Infinity) - (+f.offset || 0);
+    if (!v || v >= rest - 0.01) delete f.keep; else f.keep = Math.max(0.05, Math.round(v * 1000) / 1000);
+    changed();
+  };
+  const offIn = $('.f-off', el);
+  if (offIn) offIn.onchange = e => {
+    const full = S.fxDur[f.path] || Infinity, v = clamp(+e.target.value || 0, 0, full - 0.05);
+    if (v > 0.001) f.offset = Math.round(v * 1000) / 1000; else delete f.offset;
+    if (f.keep && f.offset && f.offset + f.keep > full) f.keep = Math.round((full - f.offset) * 1000) / 1000;
+    changed();
+  };
+  const fullBtn = $('.f-full', el); if (fullBtn) fullBtn.onclick = () => { delete f.keep; delete f.offset; changed(); };
   if (rep) {
     num('.f-bar', v => f.bar = v - 1);
     $('.f-dir', el).onchange = e => { f.direction = e.target.value; f.name = REPEAT_NAME[f.direction]; changed(); };
@@ -753,7 +801,7 @@ async function previewFx(kind, path, bars = 2) {
   } catch (e) { toast(e.message, true); }
 }
 async function previewFxItem(f) {
-  if (f.kind !== 'repeat' && f.kind !== 'kickfill') return previewFx(f.kind, f.path, f.bars);
+  if (f.kind !== 'repeat' && f.kind !== 'kickfill' && !(f.kind === 'sample' && (f.keep || f.offset))) return previewFx(f.kind, f.path, f.bars);
   try {
     const r = await api.post('/api/fx/preview', { fx: f, bpm: S.proj.bpm });
     player.play(await player.decode(await r.arrayBuffer()), 'fx');

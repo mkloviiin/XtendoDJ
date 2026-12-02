@@ -419,6 +419,17 @@ def _render_fx(f, starts, tm):
     if kind == "sample":
         x = load_sample(f["path"]).copy()
         align = f.get("align") or "start"
+        # acortado como en un DAW: se salta el comienzo (offset, s) y suena solo un tramo (keep, s)
+        a = min(int(float(f.get("offset") or 0) * SR), x.shape[1] - 256)
+        b = x.shape[1] if not f.get("keep") else min(x.shape[1], a + max(256, int(float(f["keep"]) * SR)))
+        if a > 0 or b < x.shape[1]:
+            x = x[:, max(0, a):b].copy()
+            k = min(x.shape[1] // 4, int(0.015 * SR))   # sin clic en los cortes
+            r = np.linspace(0, 1, k, dtype=np.float32)
+            if a > 0:
+                x[:, :k] *= r
+            if b < load_sample(f["path"]).shape[1]:
+                x[:, -k:] *= r[::-1]
     elif kind == "kickfill":  # el remate cae en el punto elegido; el patrón suena antes
         bpm = tm.bpm[int(np.clip(np.floor(beat) - 1, 0, len(tm.bpm) - 1))] if beat > 0 else tm.bpm[0]
         beat_len = 60.0 / bpm * SR

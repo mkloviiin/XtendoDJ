@@ -233,7 +233,10 @@ shows it again.
 - Bar fields in the cards accept quarters of a bar, so 0.5 is half a bar and 0.25 is one beat.
 - Drag the right edge to lengthen or shorten it. On a loop that repeats, this adds or removes repetitions.
 - Drag the left edge to trim the start of a fragment. Layers keep the rest of the fragment in place.
-- Generated effects (riser, slow-down repeat and others) change their length from their free edge.
+- Effects are shortened or lengthened from either edge, and the other edge stays in place. A sound from your
+  pack trimmed at the front skips its beginning and the rest keeps playing where it was, as in a DAW. Its card
+  also has "desde" (from) and "dura" (lasts) fields in seconds, and "Entero" (whole) brings back the full sound.
+  Generated effects (riser, slow-down repeat and others) change their length in bars.
 - The purple area at the left is the space before the song starts. Effects dropped there play before bar 1.
 
 ### Hype intro

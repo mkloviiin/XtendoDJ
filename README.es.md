@@ -235,7 +235,10 @@ superior la vuelve a mostrar.
 - Arrastra el borde derecho para alargarlo o acortarlo. En un loop que se repite, agrega o quita repeticiones.
 - Arrastra el borde izquierdo para recortar el inicio del fragmento. En las capas, el resto del fragmento se
   queda en su lugar.
-- Los efectos generados (riser, repetición que se frena y otros) cambian su duración desde su borde libre.
+- Los efectos se acortan o alargan desde cualquiera de sus dos bordes, y el otro borde no se mueve. Un sonido de
+  tu pack recortado por delante se salta su comienzo y lo que queda sigue sonando en el mismo lugar, como en un
+  DAW. Su tarjeta también tiene los campos "desde" y "dura" en segundos, y "Entero" lo deja completo otra vez.
+  Los efectos generados (riser, repetición que se frena y otros) cambian su duración en compases.
 - La zona morada a la izquierda es el espacio antes de que empiece la canción. Los efectos que sueltas ahí
   suenan antes del compás 1.
 
