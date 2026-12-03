@@ -396,3 +396,6 @@ dialog.studio { width: min(1360px, 97vw); max-height: 95vh; padding: 14px 16px; 
 .snap { display: inline-flex; align-items: center; gap: 6px; font-family: var(--f-cond); font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-right: 8px; }
 .snap select { font-family: var(--f-ui); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; height: 30px; padding: 0 6px; width: auto; min-width: 0; color: var(--text); }
 .block .grp.grp-w { flex-wrap: wrap; white-space: normal; }
+.dirpick { display: flex; gap: 6px; }
+.dirpick input { flex: 1; min-width: 0; }
+.dirpick .btn { flex: none; }

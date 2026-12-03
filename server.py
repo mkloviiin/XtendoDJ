@@ -14,7 +14,7 @@ import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Literal, Optional, Union
 
 import numpy as np
 import soundfile as sf
@@ -80,7 +80,7 @@ class Block(BaseModel):
     tempo_to: Optional[float] = Field(None, gt=40, lt=250)
     space: str = "none"                         # reverb / eco
     space_amt: float = Field(0.5, ge=0, le=1)
-    overlap: float = Field(0, ge=0, le=512)     # compases que entra antes de que termine el bloque anterior
+    overlap: float = Field(0, ge=-64, le=512)   # compases que entra antes de que termine el anterior (negativo = silencio entre los dos)
     # bloque de tipo «repetición» (un golpe que se repite y se frena/acelera hasta el bloque siguiente)
     kind: str = "audio"                         # audio | repeat
     direction: str = "slow"
@@ -110,6 +110,8 @@ class Fx(BaseModel):
     align: Optional[str] = None
     offset: Optional[float] = Field(None, ge=0, le=600)  # sample recortado por delante: segundos que se salta
     keep: Optional[float] = Field(None, gt=0, le=600)    # sample acortado: segundos que suenan (desde offset)
+    fade_in: Optional[float] = Field(None, ge=0, le=256)  # fade de entrada, en beats
+    fade_out: Optional[float] = Field(None, ge=0, le=256) # fade de salida, en beats
     # repetición que se frena / acelera
     direction: str = "slow"
     src: str = "song"
@@ -158,6 +160,15 @@ class ExportReq(BaseModel):
     outdir: str = ""
     suffix: str = " (Extended Mix)"
     xml: bool = True
+    on_exists: Literal["replace", "rename"] = "rename"   # si el archivo ya existe: reemplazar o guardar como "nombre (1)"
+
+
+class ExistsReq(BaseModel):
+    tid: str = ""                                          # exportar: la canción principal del proyecto
+    paths: List[str] = Field(default_factory=list, max_length=300)   # lote: los archivos originales
+    format: str = "mp3"
+    outdir: str = ""
+    suffix: str = " (Extended Mix)"
 
 
 class GridReq(BaseModel):
@@ -190,6 +201,7 @@ class BatchReq(BaseModel):
     xml: bool = True
     normalize: bool = False
     lufs: float = -9.0
+    on_exists: Literal["replace", "rename"] = "rename"
 
 
 # ---------------------------------------------------------------- utilidades
@@ -221,6 +233,7 @@ def check_project(p: Project):
 
 
 def check_fx(f):
+    relink_fx([f])
     needs_file = f["kind"] == "sample" or (f["kind"] in ("repeat", "kickfill") and f["src"] == "sample")
     if f["kind"] == "kickfill" and (f.get("inst") or "kick") not in fills.TYPES:
         raise HTTPException(400, f"Remate desconocido: {f.get('inst')}")
@@ -255,15 +268,31 @@ def safe_name(s):
     return re.sub(r'[<>:"/\\|?*]', "_", s).strip()
 
 
-def do_export(d, fmt, outdir, suffix, xml, quality="high"):
+def out_path(src, fmt, outdir, suffix):
+    """Dónde se guarda lo exportado de `src` (sin mirar si ya existe)."""
+    return Path(outdir.strip() or settings()["default_outdir"]) / f"{safe_name(Path(src).stem + suffix)}.{fmt}"
+
+
+def free_path(p):
+    """El primer nombre libre al estilo de Windows: "nombre (1).mp3", "nombre (2).mp3"…"""
+    n, cand = 1, p
+    while cand.exists():
+        cand = p.with_name(f"{p.stem} ({n}){p.suffix}")
+        n += 1
+    return cand
+
+
+def do_export(d, fmt, outdir, suffix, xml, quality="high", on_exists="rename"):
     if fmt not in ("mp3", "wav", "flac"):
         raise HTTPException(400, "Formato no válido")
     y, info = render(d, quality)
     t = main_track(d)
-    outdir = Path(outdir.strip() or settings()["default_outdir"])
-    outdir.mkdir(parents=True, exist_ok=True)
     src = Path(t.meta["path"])
-    out = outdir / f"{safe_name(src.stem + suffix)}.{fmt}"
+    out = out_path(src, fmt, outdir, suffix)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    outdir = out.parent
+    if on_exists == "rename":
+        out = free_path(out)
     tags = t.meta["tags"]
     title = f"{tags['title']}{suffix}"
     audio.encode(y, out, fmt, src_path=src, title=title)
@@ -311,6 +340,44 @@ def fx_files():
     return sorted(out, key=lambda x: (x["folder"].lower(), x["name"].lower()))
 
 
+_fx_names = {"time": 0, "map": {}}
+
+
+def relink(path):
+    """Si un sonido ya no está donde estaba (se renombró o movió la carpeta), lo busca por el nombre del archivo
+    en las carpetas de efectos y en la música. Si hay varios con ese nombre, elige el que comparte más carpetas
+    de la ruta anterior (p. ej. KICK/KICK (3).wav y no SNARE/... (3).wav). Devuelve la ruta encontrada o la misma."""
+    if not path or Path(path).is_file():
+        return path
+    if time.time() - _fx_names["time"] > 30:
+        m = {}
+        for p in [f["path"] for f in fx_files()] + library():
+            m.setdefault(Path(p).name.lower(), []).append(p)
+        _fx_names.update(time=time.time(), map=m)
+    old = [x.lower() for x in Path(path).parts[:-1]][::-1]
+    cands = list(dict.fromkeys(_fx_names["map"].get(Path(path).name.lower(), [])))
+    if not cands:
+        return path
+
+    def shared(c):   # carpetas en común contando desde el archivo hacia arriba
+        n = 0
+        for a, b in zip(old, [x.lower() for x in Path(c).parts[:-1]][::-1]):
+            if a != b:
+                break
+            n += 1
+        return n, -abs(len(Path(c).parts) - len(old) - 1)
+    return max(cands, key=shared)
+
+
+def relink_fx(fx):
+    """Arregla las rutas de los sonidos de una lista de efectos (en el lugar)."""
+    for f in fx:
+        for k in ("path", "kick_path"):
+            if f.get(k):
+                f[k] = relink(f[k])
+    return fx
+
+
 def new_job(**kw):
     jid = uuid.uuid4().hex[:10]
     jobs[jid] = {"state": "running", "progress": 0.0, "message": "En cola…", **kw}
@@ -342,7 +409,7 @@ def config():
             "kick_patterns": {k: {"name": v["name"], "len": v["len"]} for k, v in KICK_PATTERNS.items()},
             "default_kick": DEFAULT_KICK,
             "default_template": templates.DEFAULT,
-            "fill_samples": {k: v for k, v in (s.get("fill_samples") or {}).items() if v and Path(v).is_file()},
+            "fill_samples": {k: relink(v) for k, v in (s.get("fill_samples") or {}).items() if v and Path(relink(v)).is_file()},
             "fill_types": fill_types()}
 
 
@@ -588,9 +655,11 @@ def list_templates():
 def apply_template(tid: str, req: TemplateReq):
     t = get_track(tid)
     try:
-        return templates.apply(t, req.template)
+        p = templates.apply(t, req.template)
     except KeyError:
         raise HTTPException(404, "Plantilla no encontrada")
+    relink_fx(p.get("fx", []))
+    return p
 
 
 @app.post("/api/templates")
@@ -676,10 +745,79 @@ def preview():
     return Response(_preview["wav"], media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
+# Ventana para elegir una carpeta. El servidor corre en esta misma PC, así que la ventana le aparece al usuario.
+# En Windows se usa la ventana moderna del sistema (engine/pick_folder.ps1); en otros sistemas, la de tkinter.
+PICK_FOLDER_TK = r"""
+import sys, tkinter as tk
+from tkinter import filedialog
+root = tk.Tk(); root.withdraw(); root.update()
+p = filedialog.askdirectory(parent=root, initialdir=sys.argv[1] or None, mustexist=False, title=sys.argv[2])
+sys.stdout.write(p or "")
+"""
+PICK_TITLE = "Elige la carpeta donde se guardan los archivos exportados"
+
+
+class PickReq(BaseModel):
+    initial: str = ""
+
+
+@app.post("/api/pick-folder")
+def pick_folder(req: PickReq):
+    init = req.initial.strip()
+    while init and not Path(init).is_dir():   # parte desde la carpeta más cercana que exista
+        parent = str(Path(init).parent)
+        init = "" if parent == init else parent
+    if os.name == "nt":
+        cmd = ["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File",
+               str(ROOT / "engine" / "pick_folder.ps1"), "-Initial", init, "-Title", PICK_TITLE]
+    else:
+        cmd = [sys.executable, "-c", PICK_FOLDER_TK, init, PICK_TITLE]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=1800, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+    except subprocess.TimeoutExpired:
+        return {"path": None}
+    except OSError:
+        r = None
+    if r is None or r.returncode != 0:
+        raise HTTPException(501, "No pude abrir la ventana para elegir carpeta; escribe la ruta a mano.")
+    out = r.stdout.decode("utf-8", "replace").strip().lstrip("﻿")
+    return {"path": str(Path(out)) if out else None}
+
+
 @app.post("/api/export")
 def export(req: ExportReq):
     d = check_project(req.project)
-    return do_export(d, req.format, req.outdir, req.suffix, req.xml)
+    return do_export(d, req.format, req.outdir, req.suffix, req.xml, on_exists=req.on_exists)
+
+
+class RelinkReq(BaseModel):
+    paths: List[str] = Field(default_factory=list, max_length=2000)
+
+
+@app.post("/api/relink")
+def relink_paths(req: RelinkReq):
+    """Sonidos que cambiaron de carpeta: {ruta anterior: ruta nueva} (solo los que se encontraron en otro lugar)."""
+    out = {}
+    for p in dict.fromkeys(req.paths):
+        n = relink(p)
+        if n != p:
+            out[p] = n
+    return {"paths": out}
+
+
+@app.post("/api/export/exists")
+def export_exists(req: ExistsReq):
+    """Antes de exportar: qué archivos ya están en la carpeta, y con qué nombre se guardarían si no se reemplazan."""
+    srcs = list(req.paths)
+    if req.tid:
+        srcs.append(get_track(req.tid).meta["path"])
+    res = []
+    for s in srcs:
+        o = out_path(s, req.format, req.outdir, req.suffix)
+        if o.exists():
+            res.append({"src": s, "name": o.name, "alt": free_path(o).name})
+    return {"existing": res}
 
 
 @app.post("/api/batch")
@@ -704,9 +842,10 @@ def batch(req: BatchReq):
                 t = store.get(tid)
                 t.auto_rekordbox(settings().get("rekordbox_anlz"))
                 proj = templates.apply(t, req.template)
+                relink_fx(proj.get("fx", []))
                 proj["master"] = {"normalize": req.normalize, "lufs": req.lufs}
                 it["message"] = "Exportando…"
-                res = do_export(proj, req.format, req.outdir, req.suffix, req.xml)
+                res = do_export(proj, req.format, req.outdir, req.suffix, req.xml, on_exists=req.on_exists)
                 it.update(state="done", message="Listo", out=res["path"])
             except Exception as e:
                 traceback.print_exc()

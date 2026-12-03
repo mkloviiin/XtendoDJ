@@ -12,7 +12,8 @@ bloque = {tid, start, bars, repeat, stems{vocals,drums,bass,other}, gain_db, sem
           fade: none|in|out, filter: none|lp_open|lp_close|hp_open|hp_close,
           end: none|roll1|roll2|roll4|stutter|silence|echo, tempo_to: BPM|None, label,
           space: none|reverb|echo|reverb_echo, space_amt: 0..1,
-          overlap: compases que entra antes de que termine el bloque anterior (suenan juntos)}
+          overlap: compases que entra antes de que termine el bloque anterior (suenan juntos);
+                   negativo = compases de silencio entre el bloque anterior y este}
 capa   = bloque + {sec: intro|song|outro, at: compás (float) dentro de esa sección}
 efecto = {kind: sample|riser|downlifter|impact|subdrop|repeat|kickfill, path, name, sec, at, bars, gain_db, align}
          (kickfill: remate de bombo que cae en sec/at; src song|sample; duck = cortar la batería mientras suena)
@@ -42,13 +43,17 @@ def beats_of(b):
     return round(float(b["bars"]) * int(b["repeat"]) * 4, 6)
 
 
+MAX_GAP = 64   # compases de silencio que puede haber entre dos bloques principales
+
+
 def place(main):
     """Beat de inicio de cada bloque principal. Van uno tras otro, salvo que un bloque tenga `overlap`
-    (compases): entonces entra esa cantidad de compases antes de que termine el anterior y suenan juntos."""
+    (compases): entonces entra esa cantidad de compases antes de que termine el anterior y suenan juntos.
+    Un `overlap` negativo deja ese silencio entre el anterior y este."""
     out, prev_end, prev_len = [], 0, 0
     for i, b in enumerate(main):
         length = beats_of(b)
-        ov = 0 if i == 0 else round(min(max(float(b.get("overlap") or 0), 0) * 4, prev_len), 6)
+        ov = 0 if i == 0 else round(min(max(float(b.get("overlap") or 0), -MAX_GAP) * 4, prev_len), 6)
         start = prev_end - ov
         out.append((b, start, length))
         prev_end, prev_len = start + length, length
@@ -464,6 +469,18 @@ def _render_fx(f, starts, tm):
     g = float(f.get("gain_db") or 0)
     if g:
         x *= 10 ** (g / 20)
+    # fade de entrada y de salida (en beats), con curva suave en S
+    fi, fo = float(f.get("fade_in") or 0), float(f.get("fade_out") or 0)
+    if fi > 0 or fo > 0:
+        bpm = tm.bpm[int(np.clip(np.floor(beat), 0, len(tm.bpm) - 1))] if beat > 0 else tm.bpm[0]
+        bl, n = 60.0 / bpm * SR, x.shape[1]
+        a, b = int(fi * bl), int(fo * bl)
+        if a + b > n:   # los dos fades no pueden pasarse del largo del efecto
+            a, b = int(n * a / (a + b)), n - int(n * a / (a + b))
+        if a > 1:
+            x[:, :a] *= ((1 - np.cos(np.linspace(0, np.pi, a))) / 2).astype(np.float32)
+        if b > 1:
+            x[:, n - b:] *= ((1 + np.cos(np.linspace(0, np.pi, b))) / 2).astype(np.float32)
     return pos, x
 
 

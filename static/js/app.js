@@ -1,5 +1,5 @@
 // XtendoDJ — lógica de la interfaz
-import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, FILTER_OPENING, FILTER_Q, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks, SNAPS, MIN_BARS, snap, snapBeats, snapStep, qBars, snapBarsStep } from './util.js';
+import { $, $$, STEMS, ROLES, ROLE_COLOR, ROLE_NAME, FILTERS, FILTER_OPENING, FILTER_Q, ENDS, FADES, SPACES, AMOUNTS, fmtTime, clamp, esc, toast, api, store, tempoMap, sectionStarts, placeBlocks, SNAPS, MIN_BARS, snap, snapBeats, snapStep, qBars, snapBarsStep, MAX_GAP } from './util.js';
 import { player } from './player.js';
 import { icon as ic } from './icons.js';
 import { openStudio } from './studio.js';
@@ -20,7 +20,7 @@ const keyName = (pc, mode) => NOTES[pc] + (mode === 'min' ? 'm' : '');
 const camDist = (a, b) => { const na = parseInt(a), nb = parseInt(b); return Math.min((na - nb + 12) % 12, (nb - na + 12) % 12) + (a.slice(-1) === b.slice(-1) ? 0 : 1); };
 
 const q4 = qBars;     // compases escritos a mano: se respetan hasta la milésima (el arrastre usa el snap)
-const fmtB = v => +(+v).toFixed(3);                 // 2 → "2", 0.5 → "0.5"
+const fmtB = v => +(+v).toFixed(2);                 // compases con 2 decimales: 2 → "2", 0.5 → "0.5"
 const T = tid => S.tracks[tid];
 const mainInfo = () => T(S.mainTid).info;
 const shortTitle = tid => { const i = T(tid)?.info; return i ? i.title.slice(0, 22) : '?'; };
@@ -46,7 +46,7 @@ const srcView = new WaveView($('#wave-src'), {
 
 const timeline = new Timeline($('#timeline'), {
   onSelect(it) { select(it.list, it.index, { reveal: true, scroll: false }); },
-  onEdit(it) { if (it) toast('Arrastra los bordes amarillos para acortar o alargar · doble clic otra vez (o clic afuera) para terminar'); },
+  onEdit(it) { if (it) toast(`Arrastra los bordes amarillos para acortar o alargar${it.fade ? ' · los cuadraditos blancos de arriba son el fade in y el fade out' : ''} · doble clic otra vez (o clic afuera) para terminar`); },
   onMove(it, t0, pointer) {
     if (it.kind === 'main') return moveMain(it, pointer, t0);
     const L = layout();
@@ -60,6 +60,13 @@ const timeline = new Timeline($('#timeline'), {
     changed();
   },
   onResize(it, edge, t) { resizeItem(it, edge, t); },
+  onFade(it, which, sec) {   // tirador de fade de un efecto: se guarda en beats, ajustado al snap (como mucho a la semicorchea)
+    const L = layout(), f = S.proj.fx[it.index], t0 = it.t0 - L.pre, t1 = it.t1 - L.pre;
+    const raw = which === 'in' ? L.tm.beatAt(t0 + sec) - L.tm.beatAt(t0) : L.tm.beatAt(t1) - L.tm.beatAt(t1 - sec);
+    const step = snapStep(), beats = Math.max(0, snapBeats(raw, 'round', step ? Math.min(step, 0.25) : 0));
+    if (beats > 0.001) f[`fade_${which}`] = beats; else delete f[`fade_${which}`];
+    select('fx', it.index); changed();
+  },
   onCursor(t) { S.tlCursor = Math.max(0, t - (S.lastPre || 0)); if (player.isPlaying('prev')) player.play(S.prevBuf, 'prev', t); S.prevCursor = t; select(null); },
 });
 
@@ -72,12 +79,13 @@ function moveMain(it, target, t0) {
     if (it.prevEnd == null) return;
     const L = layout(), b = blk(it.list, it.index);
     // se ajusta al snap elegido (Alt = libre)
-    const ov = clamp(snapBeats(it.prevEnd - L.tm.beatAt(t0 - L.pre)) / 4, 0, it.prevLen / 4);
+    const ov = clamp(snapBeats(it.prevEnd - L.tm.beatAt(t0 - L.pre)) / 4, -MAX_GAP, it.prevLen / 4);
     if (ov === (b.overlap || 0)) return;
     b.overlap = ov;
     S.selected = { list: it.list, index: it.index };
     changed();
-    toast(ov ? `${b.label || ROLE_NAME[it.list]} entra ${fmtB(ov)} compases antes y suena junto con lo anterior` : 'Sin solape: empieza cuando termina lo anterior');
+    toast(ov > 0 ? `${b.label || ROLE_NAME[it.list]} entra ${fmtB(ov)} compases antes y suena junto con lo anterior`
+      : ov < 0 ? `${fmtB(-ov)} compases de silencio antes de ${b.label || ROLE_NAME[it.list]}` : 'Empieza justo cuando termina lo anterior');
     return;
   }
   const b = S.proj[it.list].splice(it.index, 1)[0];
@@ -99,23 +107,16 @@ function resizeItem(it, edge, t) {
   const st = snapStep() || 0.004;
   if (it.kind === 'fx' && b.kind !== 'kickfill') {
     // efectos: se acortan (o alargan) por cualquiera de los dos bordes y el otro borde no se mueve
-    const endA = fxAlign(b) === 'end', moveAnchor = (edge === 'left') !== endA;
-    let anchorT;
+    const endA = fxAlign(b) === 'end';
     if (b.kind === 'sample') {   // como en un DAW: lo que queda del sonido sigue sonando en el mismo lugar
       const edgeT = L.tm.time(snapBeats(beat)) + L.pre, full = S.fxDur[b.path] || 1, off = +b.offset || 0, len = it.t1 - it.t0;
-      let nOff = off, nLen = len;
-      if (edge === 'left') { nOff = clamp(off + (edgeT - it.t0), 0, off + len - 0.05); nLen = off + len - nOff; }
-      else nLen = clamp(edgeT - it.t0, 0.05, full - off);
-      const r3 = v => Math.round(v * 1000) / 1000;
-      if (nOff > 0.001) b.offset = r3(nOff); else delete b.offset;
-      if (nOff + nLen < full - 0.01) b.keep = r3(nLen); else delete b.keep;
-      anchorT = endA ? it.t1 + (edge === 'right' ? nLen - len : 0) : it.t0 + (nOff - off);
-    } else {                     // generados: cambia su largo en compases
+      if (edge === 'left') { const nOff = clamp(off + (edgeT - it.t0), 0, off + len - 0.05); trimSample(b, nOff, off + len - nOff); }
+      else trimSample(b, off, clamp(edgeT - it.t0, 0.05, full - off));
+    } else {                     // generados: cambia su largo en compases; el borde que no se toca no se mueve
       const nb = snapBeats(beat), s2 = edge === 'left' ? Math.min(nb, e - st) : s, e2 = edge === 'right' ? Math.max(nb, s + st) : e;
       b.bars = clamp((e2 - s2) / 4, st / 4, 64);
-      anchorT = L.tm.time(endA ? e2 : s2) + L.pre;
+      if ((edge === 'left') !== endA) Object.assign(b, beatToSec(endA ? e2 : s2, L.st));
     }
-    if (moveAnchor) Object.assign(b, beatToSec(L.tm.beatAt(anchorT - L.pre), L.st));
   } else if (it.kind === 'fx') {  // remate: cambia su largo (el golpe final no se mueve)
     b.bars = Math.max(st / 4, snapBeats(e - beat) / 4);
     b.length = clamp(b.bars, 0.25, 4); b.bars = b.length;
@@ -143,12 +144,35 @@ function resizeItem(it, edge, t) {
   changed();
 }
 
+// Compás en la mezcla final (1 = donde empieza), para capas y efectos. Por dentro siguen guardados como
+// sección + compás (así se mueven con su sección si cambia el largo de la intro), pero se muestran y editan así.
+const absBar = o => +((sectionStarts(S.proj)[o.sec] + o.at * 4) / 4 + 1).toFixed(2);
+const setAbsBar = (o, bar) => Object.assign(o, beatToSec((bar - 1) * 4, sectionStarts(S.proj)));
+const ABS_TIP = 'Compás en la mezcla final, contando desde el inicio (admite decimales: 0.25 = un beat)';
+// Efectos: el compás que se ve y se escribe es donde EMPIEZA a sonar (también en los remates y los que van
+// anclados por su final, como el riser). Por dentro sigue guardado el punto de anclaje (sec + at).
+function fxSpanBars(i) {
+  const L = layout(), it = L.items.find(x => x.key === `fx:${i}`);
+  return it ? [L.tm.beatAt(it.t0 - L.pre) / 4 + 1, L.tm.beatAt(it.t1 - L.pre) / 4 + 1] : [absBar(S.proj.fx[i]), absBar(S.proj.fx[i])];
+}
+function setFxStartBar(f, bar) {
+  const L = layout(), b0 = (bar - 1) * 4;
+  if (fxAlign(f) !== 'end') return Object.assign(f, beatToSec(b0, L.st));
+  const end = f.kind === 'sample' ? L.tm.beatAt(L.tm.time(b0) + sampleLen(f)) : b0 + f.bars * 4;
+  return Object.assign(f, beatToSec(end, L.st));
+}
+
+const ovSub = b => b.overlap > 0 ? ` · entra ${fmtB(b.overlap)} c. antes` : b.overlap < 0 ? ` · ${fmtB(-b.overlap)} c. de silencio antes` : '';
+
+// Sección (y compás dentro de ella) de un beat de salida: la sección que suena ahí; si cae en un silencio entre
+// secciones o después del final, la última que ya empezó; antes del inicio, la primera.
 function beatToSec(beat, st) {
-  const used = ROLES.filter(r => S.proj[r].length);
-  let sec = (beat < 0 ? used[0] : used[used.length - 1]) || 'song';
+  const placed = placeBlocks(S.proj), used = ROLES.filter(r => S.proj[r].length);
+  let sec = used[0] || 'song';
+  for (const r of used) if (beat >= st[r] - 1e-9) sec = r;
   for (const r of used) {
-    const len = S.proj[r].reduce((a, b) => a + b.bars * b.repeat * 4, 0);
-    if (beat >= st[r] && beat < st[r] + len) { sec = r; break; }
+    const mine = placed.filter(x => x.role === r), end = Math.max(...mine.map(x => x.start + x.len));
+    if (beat >= st[r] && beat < end) { sec = r; break; }
   }
   return { sec, at: Math.max(-16, (beat - st[sec]) / 4) };
 }
@@ -207,7 +231,7 @@ function clampAll() {
       if (b.kind === 'repeat') {  // bloque «repetición»: solo tiene largo, golpe y posición en la secuencia
         b.curve = +b.curve ? clamp(q4(b.curve), clamp(q4(b.bars) || 2, MIN_BARS, 16), 16) : null;
         Object.assign(b, { start: 0, repeat: 1, bars: clamp(q4(b.bars) || 2, MIN_BARS, 16), gain_db: clamp(+b.gain_db || 0, -30, 12),
-          overlap: Math.max(0, q4(b.overlap)), bar: clamp(Math.round((+b.bar || 0) * 1000) / 1000, g.first_bar, g.n_bars - 1) });
+          overlap: Math.max(-MAX_GAP, q4(b.overlap)), bar: clamp(Math.round((+b.bar || 0) * 1000) / 1000, g.first_bar, g.n_bars - 1) });
         continue;
       }
       b.bars = clamp(q4(b.bars) || 1, MIN_BARS, g.n_bars - g.first_bar);
@@ -219,7 +243,7 @@ function clampAll() {
       b.semis = clamp(Math.round(+b.semis || 0), -12, 12);
       if (b.tempo_to != null) b.tempo_to = clamp(+b.tempo_to, 50, 200);
       if (list === 'layers') b.at = Math.max(0, q4(b.at));
-      else b.overlap = Math.max(0, q4(b.overlap));
+      else b.overlap = Math.max(-MAX_GAP, q4(b.overlap));
     }
   }
   for (const f of p.fx) {
@@ -279,8 +303,8 @@ function layout() {
       kind: 'main', list: r, index: i, key: `${r}:${i}`, t0: tm.time(start), t1: tm.time(start + len), color: ROLE_COLOR[r], reps: b.repeat,
       draggable: true, resizable: { left: b.kind !== 'repeat', right: true }, prevEnd, prevLen,
       label: b.kind === 'repeat' ? `${REPEAT_NAME[b.direction] || 'Repetición'}` : (b.label || ROLE_NAME[r]) + (b.repeat > 1 ? ` ×${b.repeat}` : '') + (b.end && b.end !== 'none' ? ` · ${(ENDS.find(e => e[0] === b.end) || [, ''])[1].toLowerCase()}` : ''),
-      sub: b.kind === 'repeat' ? repeatSub(b) + (b.overlap ? ` · entra ${b.overlap} c. antes` : '') : stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : '')
-        + (b.space && b.space !== 'none' ? ` · ${SPACE_SHORT[b.space]}` : '') + (b.overlap ? ` · entra ${b.overlap} c. antes` : ''),
+      sub: b.kind === 'repeat' ? repeatSub(b) + ovSub(b) : stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : '')
+        + (b.space && b.space !== 'none' ? ` · ${SPACE_SHORT[b.space]}` : '') + ovSub(b),
     });
   }
   p.layers.forEach((L, i) => {
@@ -294,9 +318,10 @@ function layout() {
     if (f.kind === 'sample') { const d = sampleLen(f); if (fxAlign(f) === 'end') { t1 = t0; t0 = t1 - d; } else t1 = t0 + d; }
     else if (fxAlign(f) === 'end') { t1 = t0; t0 = tm.time(beat - f.bars * 4); }
     else t1 = tm.time(beat + f.bars * 4);
-    const gen = f.kind !== 'sample', endA = fxAlign(f) === 'end';
+    // fades en segundos para dibujarlos (se guardan en beats)
+    const fade = { in: f.fade_in ? tm.time(tm.beatAt(t0) + f.fade_in) - t0 : 0, out: f.fade_out ? t1 - tm.time(tm.beatAt(t1) - f.fade_out) : 0 };
     items.push({ kind: 'fx', lane: f.kind === 'kickfill' ? 'layer' : 'fx', list: 'fx', index: i, key: `fx:${i}`, t0, t1, color: ROLE_COLOR.fx, reps: 1, label: fxLabel(f),
-      draggable: true, resizable: f.kind === 'kickfill' ? { left: true } : { left: true, right: true } });
+      draggable: true, resizable: f.kind === 'kickfill' ? { left: true } : { left: true, right: true }, fade });
   });
   // Espacio previo: efectos que suenan antes del compás 1 (igual que el servidor, máx. 16 beats)
   const pre = Math.min(16 * 60 / p.bpm, Math.max(0, -Math.min(0, ...items.map(i => i.t0))));
@@ -307,6 +332,18 @@ function layout() {
 }
 // lo que suena de un sample: entero, o acortado (f.keep, en segundos)
 // (recortado por delante: f.offset segundos que se salta)
+// Recorta un sample (offset = segundos que se salta, keep = segundos que suenan) sin que el sonido se corra:
+// cada parte que queda sigue sonando en el mismo momento de la canción, como en un DAW.
+function trimSample(f, off, keep) {
+  const L = layout(), full = S.fxDur[f.path] || Infinity, endA = fxAlign(f) === 'end';
+  const tA = L.tm.time(L.st[f.sec] + f.at * 4), origin = (endA ? tA - sampleLen(f) : tA) - (+f.offset || 0);
+  const r5 = v => Math.round(v * 1e5) / 1e5;   // 0,01 ms: el corte cae en la muestra justa
+  off = clamp(off, 0, full - 0.05);
+  if (off > 1e-4) f.offset = r5(off); else delete f.offset;
+  if (keep && off + keep < full - 0.01) f.keep = r5(Math.max(0.05, keep)); else delete f.keep;
+  const start = origin + (+f.offset || 0);
+  Object.assign(f, beatToSec(L.tm.beatAt(endA ? start + sampleLen(f) : start), L.st));
+}
 const sampleLen = f => { const d = Math.max(0.05, (S.fxDur[f.path] || 1) - (+f.offset || 0)); return f.keep ? Math.min(f.keep, d) : d; };
 const fxAlign = f => (f.kind === 'kickfill' ? 'end' : f.align || (f.kind === 'sample' ? 'start' : f.kind === 'repeat' ? 'end' : S.config.generated_fx[f.kind]?.align || 'start'));
 const REPEAT_NAME = { slow: 'Repetición que se frena', fast: 'Repetición que acelera' };
@@ -439,6 +476,20 @@ function semisOptions(b) {
 const nearestAmt = v => AMOUNTS.reduce((a, [x]) => (Math.abs(x - (v ?? 0.5)) < Math.abs(a - (v ?? 0.5)) ? x : a), 0.5);
 const SPACE_SHORT = { reverb: 'reverb', echo: 'eco', reverb_echo: 'reverb + eco' };
 
+// Dónde empieza un bloque principal en la mezcla final. Cambiarlo mueve el bloque respecto del anterior:
+// antes = se solapa con él, después = queda un silencio entre los dos. El primero siempre empieza en el 1.
+function mixField(list, i) {
+  const pl = placeBlocks(S.proj).find(x => x.role === list && x.index === i);
+  if (!pl) return '';
+  const first = pl.prevEnd == null;
+  return `<span title="${first ? 'El primer bloque siempre empieza en el compás 1 de la mezcla' : 'Compás de la mezcla final donde empieza. Si lo pones antes, se solapa con el bloque anterior; si lo pones después, queda un silencio entre los dos.'}">en la mezcla <input class="b-mix" type="number" step="${snapBarsStep()}" value="${fmtB(pl.start / 4 + 1)}" ${first ? 'disabled' : ''}></span>`;
+}
+function setMixBar(list, i, b, bar) {
+  const pl = placeBlocks(S.proj).find(x => x.role === list && x.index === i);
+  if (!pl || pl.prevEnd == null) return;
+  b.overlap = Math.round(clamp((pl.prevEnd - (bar - 1) * 4) / 4, -MAX_GAP, pl.prevLen / 4) * 1e4) / 1e4;
+}
+
 function blockCard(list, i, b) {
   if (b.kind === 'repeat') return repeatBlockCard(list, i, b);
   const isLayer = list === 'layers', other = b.tid !== S.mainTid;
@@ -455,8 +506,9 @@ function blockCard(list, i, b) {
       <button class="icon play ${playing ? 'on' : ''}" title="Escuchar en loop (al BPM del resultado)" aria-label="Escuchar">${ic(playing ? 'stop' : 'play')}</button>
       ${b.label && b.label !== ROLE_NAME[list] ? `<span class="chip">${esc(b.label)}</span>` : ''}
       ${other || isLayer ? `<span class="chip track" title="${esc(T(b.tid).info.title)}">${esc(shortTitle(b.tid))}</span>` : ''}
-      ${b.overlap ? `<span class="chip ov" title="Entra antes de que termine el bloque anterior y suenan juntos">solapa ${b.overlap} c.</span>` : ''}
-      <span>Compás <input class="b-start" type="number" step="${snapBarsStep()}" value="${fmtB(b.start + 1)}" title="Compás de inicio en la canción"></span>
+      ${b.overlap > 0 ? `<span class="chip ov" title="Entra antes de que termine el bloque anterior y suenan juntos">solapa ${fmtB(b.overlap)} c.</span>` : ''}
+      <span title="Compás de la canción original de donde se toma">Compás original <input class="b-start" type="number" step="${snapBarsStep()}" value="${fmtB(b.start + 1)}"></span>
+      ${isLayer ? `<span title="${ABS_TIP}">en la mezcla <input class="b-at" type="number" step="${snapBarsStep()}" value="${+absBar(b).toFixed(2)}"></span>` : mixField(list, i)}
       <span>largo <input class="b-bars" type="number" min="${MIN_BARS}" step="${snapBarsStep()}" value="${fmtB(b.bars)}" title="Compases del loop (admite decimales: 0.5 = medio compás, 0.25 = un beat)"></span>
       <span>× <input class="b-rep" type="number" min="1" max="64" value="${b.repeat}" title="Repeticiones"></span>
       <span class="total">= ${fmtB(b.bars * b.repeat)} c.</span>
@@ -469,8 +521,6 @@ function blockCard(list, i, b) {
       ${STEMS.map(([k, l, c]) => `<button class="stem ${b.stems[k] ? 'on' : ''}" data-k="${k}" style="--c:${c}">${l}</button>`).join('')}
       <select class="b-fade">${opt(FADES, b.fade || 'none')}</select>
       <button class="btn ghost small usesel" title="Tomar los compases seleccionados en la onda">Usar selección</button>
-      ${isLayer ? `<span class="grp">Suena en <select class="b-sec">${opt(ROLES.map(r => [r, ROLE_NAME[r]]), b.sec)}</select></span>
-      <span class="grp">desde el compás <input class="b-at" type="number" step="${snapBarsStep()}" min="1" value="${+(b.at + 1).toFixed(2)}" title="Compás dentro de la sección (0.25 = un beat, 0.0625 = una semicorchea)"></span>` : ''}
     </div>
     <details ${advanced ? 'open' : ''}><summary>Efectos y tono</summary>
       <div class="row flow">
@@ -479,7 +529,8 @@ function blockCard(list, i, b) {
         <span class="grp grp-w">${filterControls(b)}</span>
         <span class="grp" title="Reverb y eco: dan ambiente a la voz y su final sigue sonando cuando termina el bloque">Espacio <select class="b-space">${opt(SPACES, b.space || 'none')}</select>
           ${hasSpace ? `<select class="b-amt">${opt(AMOUNTS, nearestAmt(b.space_amt))}</select>` : ''}</span>
-        ${canOverlap ? `<span class="grp" title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="${snapBarsStep()}" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
+        ${canOverlap ? `<span class="grp" title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="${snapBarsStep()}" value="${fmtB(Math.max(0, b.overlap || 0))}"> compases antes</span>
+        <span class="grp" title="Compases de silencio entre el bloque anterior y este. También se ajusta arrastrando el bloque hacia la derecha en la línea de tiempo.">Silencio antes <input class="b-gap" type="number" min="0" max="${MAX_GAP}" step="${snapBarsStep()}" value="${fmtB(Math.max(0, -(b.overlap || 0)))}"> c.</span>` : ''}
         <span class="grp">Tono <select class="b-semis">${opt(semisOptions(b), b.semis || 0)}</select>
           ${other ? '<button class="btn ghost small suggest">Ajustar al tono</button>' : ''}</span>
         ${isLayer ? '' : `<span class="grp"><label class="check"><input type="checkbox" class="b-ramp" ${b.tempo_to ? 'checked' : ''}> Rampa de tempo hasta</label>
@@ -498,11 +549,11 @@ function blockCard(list, i, b) {
   num('.b-bars', v => b.bars = v);
   num('.b-rep', v => b.repeat = v);
   num('.b-gain', v => b.gain_db = v);
-  num('.b-at', v => b.at = v - 1);
+  num('.b-at', v => setAbsBar(b, v));
+  num('.b-mix', v => setMixBar(list, i, b, v));
   num('.b-semis', v => b.semis = v);
   num('.b-tempo', v => b.tempo_to = v || null);
-  num('.b-ov', v => b.overlap = v);
-  on('.b-sec', 'change', e => { b.sec = e.target.value; changed(); });
+  num('.b-ov', v => b.overlap = Math.max(0, v)); num('.b-gap', v => b.overlap = -clamp(v, 0, MAX_GAP));
   on('.b-fade', 'change', e => { b.fade = e.target.value; changed(); });
   bindFilter(el, b);
   on('.b-end', 'change', e => { b.end = e.target.value; changed(); });
@@ -544,7 +595,8 @@ function repeatBlockCard(list, i, b) {
       <span class="chip rep">${ic('repeat', 12)} ${esc(REPEAT_NAME[b.direction] || 'Repetición')}</span>
       <span title="Cuánto ocupa en la intro. Si lo acortas, la curva se corta ahí (no se acelera).">largo <input class="b-bars" type="number" min="${MIN_BARS}" max="16" step="${snapBarsStep()}" value="${fmtB(b.bars)}"> c.</span>
       <span title="Cuánto dura el frenado (o la aceleración) completo">curva <input class="r-curve" type="number" min="${MIN_BARS}" max="16" step="${snapBarsStep()}" value="${fmtB(Math.max(+b.curve || 0, b.bars))}"> c.</span>
-      ${b.overlap ? `<span class="chip ov">solapa ${b.overlap} c.</span>` : ''}
+      ${mixField(list, i)}
+      ${b.overlap > 0 ? `<span class="chip ov">solapa ${fmtB(b.overlap)} c.</span>` : ''}
       <span class="acts">
         <button class="icon up" title="Subir" aria-label="Subir">${ic('up')}</button><button class="icon down" title="Bajar" aria-label="Bajar">${ic('down')}</button>
         <button class="icon dup" title="Duplicar" aria-label="Duplicar">${ic('copy')}</button><button class="icon del" title="Eliminar (Supr)" aria-label="Eliminar">${ic('close')}</button>
@@ -557,7 +609,7 @@ function repeatBlockCard(list, i, b) {
     <div class="row">${b.src === 'sample'
       ? `<select class="r-path" title="Sonido que se repite">${opt(S.fxAll.map(x => [x.path, x.name]), b.path)}</select>`
       : `<select class="r-tid">${opt(Object.keys(S.tracks).map(t => [t, shortTitle(t)]), b.tid)}</select>
-         <span>compás <input class="f-bar r-bar" type="number" step="0.01" value="${+(b.bar + 1).toFixed(3)}" title="Dónde empieza el golpe que se repite"></span>
+         <span>compás <input class="f-bar r-bar" type="number" step="0.01" value="${+(b.bar + 1).toFixed(2)}" title="Dónde empieza el golpe que se repite"></span>
          <button class="btn ghost small usecur" title="Haz clic en la onda justo sobre la nota y presiona aquí">Desde el cursor</button>`}
     </div>
     <div class="row">
@@ -575,13 +627,15 @@ function repeatBlockCard(list, i, b) {
       <div class="row">
         <select class="b-fade">${opt(FADES, b.fade || 'none')}</select>
         <span>Volumen <input class="b-gain" type="number" step="1" value="${b.gain_db || 0}"> dB</span>
-        ${canOverlap ? `<span>Entra <input class="b-ov" type="number" min="0" step="${snapBarsStep()}" value="${fmtB(b.overlap || 0)}"> compases antes</span>` : ''}
+        ${canOverlap ? `<span class="grp" title="Empieza antes de que termine el bloque anterior y suenan juntos, como al mezclar. También se ajusta arrastrando el bloque en la línea de tiempo.">Entra <input class="b-ov" type="number" min="0" step="${snapBarsStep()}" value="${fmtB(Math.max(0, b.overlap || 0))}"> compases antes</span>
+        <span class="grp" title="Compases de silencio entre el bloque anterior y este. También se ajusta arrastrando el bloque hacia la derecha en la línea de tiempo.">Silencio antes <input class="b-gap" type="number" min="0" max="${MAX_GAP}" step="${snapBarsStep()}" value="${fmtB(Math.max(0, -(b.overlap || 0)))}"> c.</span>` : ''}
       </div>
     </details>`;
   const lst = S.proj[list];
   const on = (sel, ev, fn) => { const e = $(sel, el); if (e) e.addEventListener(ev, fn); };
   const num = (sel, fn) => on(sel, 'change', e => { fn(+e.target.value); changed(); });
-  num('.b-gain', v => b.gain_db = v); num('.b-ov', v => b.overlap = v); num('.r-bar', v => b.bar = v - 1);
+  num('.b-gain', v => b.gain_db = v); num('.b-ov', v => b.overlap = Math.max(0, v)); num('.b-gap', v => b.overlap = -clamp(v, 0, MAX_GAP)); num('.r-bar', v => b.bar = v - 1);
+  num('.b-mix', v => setMixBar(list, i, b, v));
   on('.b-bars', 'change', e => {  // acortar el largo corta la curva (sin acelerarla); alargarlo más allá la estira
     const nb = Math.max(MIN_BARS, q4(e.target.value));
     b.curve = Math.max(+b.curve || b.bars, nb); b.bars = nb; changed();
@@ -616,13 +670,20 @@ function repeatBlockCard(list, i, b) {
   return el;
 }
 
+// largos de fade en beats; si se arrastró a otro largo, aparece también en la lista
+const FX_FADES = [[0, 'No'], [0.25, '¼ beat'], [0.5, '½ beat'], [1, '1 beat'], [2, '2 beats'], [4, '1 compás'], [8, '2 compases'], [16, '4 compases']];
+function fadeOpts(v) {
+  v = +v || 0;
+  const list = FX_FADES.some(([b]) => Math.abs(b - v) < 1e-3) ? FX_FADES : [...FX_FADES, [v, `${+v.toFixed(2)} beats`]].sort((a, b) => a[0] - b[0]);
+  return list.map(([b, l]) => `<option value="${b}" ${Math.abs(b - v) < 1e-3 ? 'selected' : ''}>${l}</option>`).join('');
+}
 function fxCard(i, f) {
   const el = document.createElement('div');
   el.className = 'block fx'; el.dataset.key = `fx:${i}`;
   el.style.setProperty('--sec', ROLE_COLOR.fx);
   const gen = f.kind !== 'sample', rep = f.kind === 'repeat', kick = f.kind === 'kickfill';
   const rx = VOICE_RX[FILL_VOICE[f.inst || 'kick']] || VOICE_RX.kick;
-  const kicks = bySound(rx, S.fxAll);
+  const kicks = bySound(rx, S.fxAll), span = fxSpanBars(i);
   el.innerHTML = `
     <div class="row">
       <button class="icon play" title="Escuchar" aria-label="Escuchar">${ic('play')}</button>
@@ -630,10 +691,8 @@ function fxCard(i, f) {
       <span class="acts"><button class="icon dup" title="Duplicar" aria-label="Duplicar">${ic('copy')}</button><button class="icon del" title="Eliminar (Supr)" aria-label="Eliminar">${ic('close')}</button></span>
     </div>
     <div class="row">
-      <span>En <select class="f-sec">${opt(ROLES.map(r => [r, ROLE_NAME[r]]), f.sec)}</select></span>
-      <span>compás <input class="f-at" type="number" step="${snapBarsStep()}" value="${+(f.at + 1).toFixed(2)}"></span>
-      ${kick ? '<span class="muted small" title="El patrón suena antes y el golpe final cae en este compás">remata ahí</span>'
-        : `<select class="f-align" title="Qué parte del sonido cae en esa posición">${opt([['start', 'Empieza ahí'], ['end', 'Termina ahí']], fxAlign(f))}</select>`}
+      <span>Compás <input class="f-at" type="number" step="${snapBarsStep()}" value="${+span[0].toFixed(2)}" title="Dónde empieza a sonar. ${ABS_TIP}"></span>
+      <span class="muted small" title="${kick ? 'Donde cae el golpe final del remate' : 'Hasta dónde suena'}">${kick ? 'remata en el' : 'hasta el'} ${+span[1].toFixed(2)}</span>
       ${kick ? `<span>Tipo <select class="f-inst">${opt(Object.entries(S.config.fill_types).map(([k, v]) => [k, v.name]), f.inst || 'kick')}</select></span>
         <button class="icon f-studio" title="Abrir este redoble en el Studio para verlo o editarlo" aria-label="Abrir en el Studio">${ic('drum')}</button>
         <span>Patrón <select class="f-kpat">${opt(Object.entries(fillType(f).patterns).sort(([a], [b]) => a.localeCompare(b)).map(([id, p]) => [id, p.mine ? `${p.name} (mío)` : `${id} · ${p.name}${id === fillType(f).default ? ' (por defecto)' : ''}`]), f.pattern || fillType(f).default)}</select></span>
@@ -643,6 +702,10 @@ function fxCard(i, f) {
           <span title="Segundos del comienzo del sonido que se saltan (recorte por delante). También se recorta arrastrando su borde izquierdo en la línea de tiempo.">desde <input class="f-off" type="number" step="0.1" min="0" placeholder="0" value="${f.offset ? +f.offset.toFixed(2) : ''}"> s</span>${f.keep || f.offset ? '<button class="btn ghost small f-full" title="Que vuelva a sonar entero">Entero</button>' : ''}`}
       <span>Vol <input class="f-gain" type="number" step="1" value="${f.gain_db || 0}"> dB</span>
     </div>
+    <div class="row">
+      <span title="El efecto entra subiendo el volumen de a poco. También se ajusta arrastrando el cuadradito de arriba del bloque en la línea de tiempo (doble clic en el bloque).">Fade in <select class="f-fin">${fadeOpts(f.fade_in)}</select></span>
+      <span title="El efecto sale bajando el volumen de a poco. También se ajusta arrastrando el cuadradito de arriba del bloque en la línea de tiempo (doble clic en el bloque).">Fade out <select class="f-fout">${fadeOpts(f.fade_out)}</select></span>
+    </div>
     ${fxBeforeStart(f) ? '<div class="row"><span class="hint">Suena antes del inicio de la canción</span></div>' : ''}
     ${rep ? `<div class="row">
       <select class="f-dir">${opt([['slow', 'Se frena (rápido → tempo)'], ['fast', 'Acelera (tempo → rápido)']], f.direction || 'slow')}</select>
@@ -651,7 +714,7 @@ function fxCard(i, f) {
     <div class="row">${f.src === 'sample'
       ? `<select class="f-path" title="Sonido que se repite">${opt(S.fxAll.map(x => [x.path, x.name]), f.path)}</select>`
       : `<select class="f-tid">${opt(Object.keys(S.tracks).map(t => [t, shortTitle(t)]), f.tid)}</select>
-         <span>compás <input class="f-bar" type="number" step="0.01" value="${+(f.bar + 1).toFixed(3)}" title="Dónde empieza el golpe que se repite (admite decimales)"></span>
+         <span>compás <input class="f-bar" type="number" step="0.01" value="${+(f.bar + 1).toFixed(2)}" title="Dónde empieza el golpe que se repite (admite decimales)"></span>
          <button class="btn ghost small usecur" title="Haz clic en la onda justo sobre la nota y presiona aquí">Desde el cursor</button>
          <button class="btn ghost small usesel" title="Usar el inicio de la selección de la onda">Usar selección</button>`}
     </div>
@@ -695,18 +758,20 @@ function fxCard(i, f) {
   const num = (sel, fn) => { const e = $(sel, el); if (e) e.addEventListener('change', ev => { fn(+ev.target.value); changed(); }); };
   const keepIn = $('.f-keep', el);
   if (keepIn) keepIn.onchange = e => {
-    const v = +e.target.value, rest = (S.fxDur[f.path] || Infinity) - (+f.offset || 0);
-    if (!v || v >= rest - 0.01) delete f.keep; else f.keep = Math.max(0.05, Math.round(v * 1000) / 1000);
+    trimSample(f, +f.offset || 0, +e.target.value || 0);
     changed();
   };
+  for (const [sel, k] of [['.f-fin', 'fade_in'], ['.f-fout', 'fade_out']]) {
+    $(sel, el).onchange = e => { const v = +e.target.value; if (v > 0) f[k] = v; else delete f[k]; changed(); };
+  }
   const offIn = $('.f-off', el);
   if (offIn) offIn.onchange = e => {
-    const full = S.fxDur[f.path] || Infinity, v = clamp(+e.target.value || 0, 0, full - 0.05);
-    if (v > 0.001) f.offset = Math.round(v * 1000) / 1000; else delete f.offset;
-    if (f.keep && f.offset && f.offset + f.keep > full) f.keep = Math.round((full - f.offset) * 1000) / 1000;
+    // como arrastrar el borde izquierdo: el final de lo que suena no se mueve
+    const v = Math.max(0, +e.target.value || 0), endS = (+f.offset || 0) + (+f.keep || 0);
+    trimSample(f, f.keep ? Math.min(v, endS - 0.05) : v, f.keep ? Math.max(0.05, endS - v) : 0);
     changed();
   };
-  const fullBtn = $('.f-full', el); if (fullBtn) fullBtn.onclick = () => { delete f.keep; delete f.offset; changed(); };
+  const fullBtn = $('.f-full', el); if (fullBtn) fullBtn.onclick = () => { trimSample(f, 0, 0); changed(); };
   if (rep) {
     num('.f-bar', v => f.bar = v - 1);
     $('.f-dir', el).onchange = e => { f.direction = e.target.value; f.name = REPEAT_NAME[f.direction]; changed(); };
@@ -731,11 +796,9 @@ function fxCard(i, f) {
     $('.f-hit', el).onchange = e => { f.hit = +e.target.value; changed(); };
     const sn = $('.f-snap', el); if (sn) sn.onchange = e => { f.snap = e.target.checked; changed(); };
   }
-  num('.f-at', v => f.at = v - 1);
+  num('.f-at', v => setFxStartBar(f, v));
   num('.f-bars', v => f.bars = v);
   num('.f-gain', v => f.gain_db = v);
-  $('.f-sec', el).onchange = e => { f.sec = e.target.value; changed(); };
-  const fa = $('.f-align', el); if (fa) fa.onchange = e => { f.align = e.target.value; changed(); };
   $('.dup', el).onclick = () => { S.proj.fx.splice(i + 1, 0, structuredClone(f)); changed(); };
   $('.del', el).onclick = () => { S.proj.fx.splice(i, 1); S.selected = null; changed(); };
   $('.play', el).onclick = () => previewFxItem(f);
@@ -756,7 +819,7 @@ $$('[data-add]').forEach(btn => btn.addEventListener('click', () => {
     if (other) autoKey(b);
     S.proj.layers.push(b);
     changed(); select('layers', S.proj.layers.length - 1);
-    toast(`Capa agregada en ${ROLE_NAME[pos.sec]}, compás ${+(pos.at + 1).toFixed(2)} (posición del cursor). Arrástrala en la línea de tiempo para moverla.`);
+    toast(`Capa agregada en el compás ${+absBar(pos).toFixed(2)} (posición del cursor). Arrástrala en la línea de tiempo para moverla.`);
   } else {
     const stems = kind === 'song' ? ALL : stemsOf(['drums', 'bass', 'other']);
     const b = newBlock(tid, s.a, bars, stems, kind === 'song' ? { label: 'Canción' } : {});
@@ -801,7 +864,7 @@ async function previewFx(kind, path, bars = 2) {
   } catch (e) { toast(e.message, true); }
 }
 async function previewFxItem(f) {
-  if (f.kind !== 'repeat' && f.kind !== 'kickfill' && !(f.kind === 'sample' && (f.keep || f.offset))) return previewFx(f.kind, f.path, f.bars);
+  if (f.kind !== 'repeat' && f.kind !== 'kickfill' && !f.fade_in && !f.fade_out && !(f.kind === 'sample' && (f.keep || f.offset))) return previewFx(f.kind, f.path, f.bars);
   try {
     const r = await api.post('/api/fx/preview', { fx: f, bpm: S.proj.bpm });
     player.play(await player.decode(await r.arrayBuffer()), 'fx');
@@ -840,10 +903,7 @@ function studioCtx() {
   return {
     S, preferredSample, bySound, VOICE_RX, remember: rememberSample,
     onTypes: ft => { S.config.fill_types = ft; if (S.proj) renderAll(); },
-    addFill: (inst, id, bars) => {   // agrega el redoble al arreglo (cuando entra la canción, o en el cursor)
-      FXD.when = S.tlCursor > 0.01 ? 'cursor' : 'song'; FXD.how = 'auto';
-      addFxNow(defaultFill(inst, { pattern: id, bars }));
-    },
+    addFill: (inst, id, bars) => addFxNow(defaultFill(inst, { pattern: id, bars })),   // agrega el redoble en el cursor
   };
 }
 $('#open-studio').onclick = async () => {
@@ -948,10 +1008,35 @@ $('#auto-prev').onchange = e => {
 
 function savePrefs() { store.set('prefs', { format: $('#ex-format').value, outdir: $('#ex-dir').value, suffix: $('#ex-suffix').value, xml: $('#ex-xml').checked }); }
 ['#ex-format', '#ex-dir', '#ex-suffix', '#ex-xml'].forEach(s => $(s).addEventListener('change', savePrefs));
-$('#export').onclick = async () => {
-  const btn = $('#export'); btn.disabled = true; btn.textContent = 'Exportando…';
+// elegir la carpeta con la ventana del sistema (la abre el servidor, que corre en esta misma PC)
+$('#ex-pick').onclick = async e => {
+  e.preventDefault();
+  const btn = $('#ex-pick'); btn.disabled = true;
   try {
-    const res = await api.postJSON('/api/export', { project: S.proj, format: $('#ex-format').value, outdir: $('#ex-dir').value, suffix: $('#ex-suffix').value, xml: $('#ex-xml').checked });
+    const r = await api.postJSON('/api/pick-folder', { initial: $('#ex-dir').value });
+    if (r.path) { $('#ex-dir').value = r.path; savePrefs(); toast(`Se exporta en ${r.path}`); }
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+};
+// Si en la carpeta ya hay archivos con el mismo nombre, pregunta qué hacer: 'replace', 'rename' o null (cancelar)
+async function askExisting(body) {
+  const { existing } = await api.postJSON('/api/export/exists', body);
+  if (!existing.length) return 'rename';
+  const one = existing.length === 1, e = existing[0];
+  return askChoice(one ? 'Ya existe un archivo con ese nombre' : `${existing.length} archivos ya existen`,
+    one ? `En la carpeta ya está «${e.name}».` : `En la carpeta ya están ${existing.slice(0, 3).map(x => `«${x.name}»`).join(', ')}${existing.length > 3 ? ' y otros' : ''}.`, [
+      ['replace', one ? 'Reemplazarlo' : 'Reemplazarlos', one ? 'El archivo anterior se borra y queda el nuevo.' : 'Los archivos anteriores se borran y quedan los nuevos.'],
+      ['rename', one ? `Guardar como «${e.alt}»` : 'Guardar con otro nombre', one ? 'Se mantienen los dos archivos.' : `Se mantienen los anteriores y los nuevos se guardan como «${e.alt}».`],
+    ]);
+}
+$('#export').onclick = async () => {
+  const btn = $('#export'); btn.disabled = true;
+  try {
+    const opts = { format: $('#ex-format').value, outdir: $('#ex-dir').value, suffix: $('#ex-suffix').value };
+    const on_exists = await askExisting({ tid: S.mainTid, ...opts });
+    if (!on_exists) return;
+    btn.textContent = 'Exportando…';
+    const res = await api.postJSON('/api/export', { project: S.proj, ...opts, xml: $('#ex-xml').checked, on_exists });
     const box = $('#ex-result'); box.classList.remove('hidden');
     box.innerHTML = `✔ Guardado (${fmtTime(res.duration)}): <code></code> <button class="btn ghost small" id="reveal">Mostrar en carpeta</button>` + (res.xml ? `<br>rekordbox XML: <code class="x"></code>` : '');
     $('code', box).textContent = res.path;
@@ -959,7 +1044,7 @@ $('#export').onclick = async () => {
     $('#reveal').onclick = () => api.post('/api/reveal', { path: res.path }).catch(e => toast(e.message, true));
     toast('Exportado ✔');
   } catch (e) { toast(e.message, true); }
-  btn.disabled = false; btn.innerHTML = `${ic('download')} Exportar`;
+  finally { btn.disabled = false; btn.innerHTML = `${ic('download')} Exportar`; }
 };
 
 // ------------------------------------------------------------------ plantillas
@@ -998,7 +1083,6 @@ $('#tpl-del').onclick = async () => {
 };
 
 // ------------------------------------------------------------------ ventana: agregar efecto
-const FXD = { when: 'start', how: 'auto' };
 $$('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 
 function hookBeat() {  // beat de salida donde suena el coro de la canción principal (si está en el arreglo)
@@ -1008,34 +1092,14 @@ function hookBeat() {  // beat de salida donde suena el coro de la canción prin
   }
   return null;
 }
-function fxWhenOptions() {
-  const st = sectionStarts(S.proj), L = layout(), o = [['start', 'Inicio de la canción', 0]];
-  if (S.proj.intro.length && S.proj.song.length) o.push(['song', 'Cuando entra la canción', st.song]);
-  const hb = hookBeat();
-  if (hb != null) o.push(['hook', 'Coro', hb]);
-  const cb = snapBeats(L.tm.beatAt(S.tlCursor));
-  o.push(['cursor', `Cursor (compás ${+(cb / 4 + 1).toFixed(2)})`, cb]);
-  return o;
-}
-function renderFxWhere() {
-  const opts = fxWhenOptions();
-  if (!opts.some(o => o[0] === FXD.when)) FXD.when = 'start';
-  $('#fx-when').innerHTML = '<span class="wlabel">Momento</span>' +
-    opts.map(([id, l]) => `<button class="opt ${FXD.when === id ? 'on' : ''}" data-when="${id}">${esc(l)}</button>`).join('');
-  $('#fx-how').innerHTML = '<span class="wlabel">Cómo</span>' +
-    [['auto', 'Automático'], ['end', 'Termina justo ahí (suena antes)'], ['start', 'Empieza justo ahí']]
-      .map(([id, l]) => `<button class="opt ${FXD.how === id ? 'on' : ''}" data-how="${id}">${l}</button>`).join('');
-  $$('#fx-when [data-when]').forEach(b => b.onclick = () => { FXD.when = b.dataset.when; renderFxWhere(); });
-  $$('#fx-how [data-how]').forEach(b => b.onclick = () => { FXD.how = b.dataset.how; renderFxWhere(); });
-}
+// lo nuevo va donde está el cursor de la línea de tiempo (o al inicio); después se mueve a mano
 function addFxNow(f) {
-  const L = layout(), opt = fxWhenOptions().find(o => o[0] === FXD.when) || ['start', '', 0];
-  const align = FXD.how === 'auto' ? fxAlign(f) : FXD.how;
-  S.proj.fx.push({ gain_db: 0, bars: 1, ...f, align, ...beatToSec(opt[2], L.st) });
+  const L = layout(), beat = snapBeats(L.tm.beatAt(S.tlCursor));
+  const nf = { gain_db: 0, bars: 1, ...f, align: fxAlign(f) };
+  S.proj.fx.push(setFxStartBar(nf, beat / 4 + 1));
   $('#fx-dlg').close();
   changed(); select('fx', S.proj.fx.length - 1, { reveal: true });
-  const nf = S.proj.fx[S.proj.fx.length - 1];
-  toast(`«${fxLabel(nf)}» agregado${fxBeforeStart(nf) ? '. Suena antes del inicio de la canción' : ` en ${ROLE_NAME[nf.sec]}, compás ${+(nf.at + 1).toFixed(2)}`}`);
+  toast(`«${fxLabel(nf)}» agregado en el compás ${+fxSpanBars(S.proj.fx.length - 1)[0].toFixed(2)}`);
 }
 function fxOptRow(title, desc, onPlay, onAdd, extra = null) {
   const d = document.createElement('div'); d.className = 'fxopt';
@@ -1062,8 +1126,7 @@ function buildFxLists() {
 // mode 'fill': solo los remates (desde Capas); 'fx': risers, impactos y el pack (desde Efectos)
 function openFxDialog(mode = 'fx') {
   if (!S.proj) return;
-  FXD.when = S.tlCursor > 0.01 ? 'cursor' : mode === 'fill' ? 'song' : 'start'; FXD.how = 'auto';
-  buildFxLists(); renderFxWhere();
+  buildFxLists();
   $('#fx-title').textContent = mode === 'fill' ? 'Agregar remate' : 'Agregar efecto';
   $('#fx-tabs').classList.toggle('hidden', mode === 'fill');
   $('#fx-tabs [data-tab=trans]').classList.toggle('hidden', mode !== 'fill');
@@ -1223,8 +1286,7 @@ function renderWizard() {
       <div class="wrow">
         <span>Repetir <input type="number" id="wz-reps" min="1" max="64" value="${WZ.reps}"> ${WZ.reps === 1 ? 'vez' : 'veces'} = ${part.bars * WZ.reps} compases</span>
         ${WZ.kind === 'layer'
-          ? `<span>· suena en <select id="wz-sec">${used.map(r => `<option value="${r}" ${r === WZ.wsec ? 'selected' : ''}>${ROLE_NAME[r]}</option>`).join('')}</select>
-             desde el compás <input type="number" id="wz-at" min="1" step="1" value="${WZ.wat + 1}"></span>
+          ? `<span>· suena desde el compás <input type="number" id="wz-at" step="1" value="${absBar({ sec: WZ.wsec, at: WZ.wat })}" title="${ABS_TIP}"></span>
              ${hookBeat() != null ? '<button class="opt" id="wz-onhook">Sobre el coro de la canción</button>' : ''}`
           : `${chip('pos', 'end', 'Al final de la sección', WZ.pos === 'end')}${chip('pos', 'start', 'Al principio', WZ.pos === 'start')}`}
       </div>
@@ -1246,8 +1308,7 @@ function renderWizard() {
   $('[data-search]', dlg).onclick = () => { WZ.search = !WZ.search; renderWizard(); if (WZ.search) $('#wz-q').focus(); };
   $('#wz-reps').onchange = e => { WZ.reps = clamp(Math.round(+e.target.value) || 1, 1, 64); renderWizard(); };
   const adj = $('#wz-adjust'); if (adj) adj.onchange = e => { WZ.adjust = e.target.checked; };
-  const ws = $('#wz-sec'); if (ws) ws.onchange = e => { WZ.wsec = e.target.value; WZ.wat = 0; renderWizard(); };
-  const wa = $('#wz-at'); if (wa) wa.onchange = e => { WZ.wat = Math.max(0, Math.round(+e.target.value) - 1); };
+  const wa = $('#wz-at'); if (wa) wa.onchange = e => { const p = setAbsBar({}, +e.target.value || 1); WZ.wsec = p.sec; WZ.wat = p.at; };
   const oh = $('#wz-onhook'); if (oh) oh.onclick = () => { const p = beatToSec(hookBeat(), sectionStarts(S.proj)); WZ.wsec = p.sec; WZ.wat = p.at; renderWizard(); };
   $('#wz-play').onclick = () => playBlock(wizBlock(), 'wiz');
   $('#wz-add').onclick = wizAdd;
@@ -1293,7 +1354,7 @@ function wizAdd() {
   $('#wiz').close();
   if (player.isPlaying('wiz')) player.stop();
   changed(); select(list, idx, { reveal: true });
-  toast(WZ.kind === 'layer' ? `Capa agregada en ${ROLE_NAME[b.sec]}, compás ${b.at + 1}. Puedes moverla en la línea de tiempo.` : `Bloque agregado a ${ROLE_NAME[list]}`);
+  toast(WZ.kind === 'layer' ? `Capa agregada en el compás ${+absBar(b).toFixed(2)}. Puedes moverla en la línea de tiempo.` : `Bloque agregado a ${ROLE_NAME[list]}`);
 }
 $$('[data-addblk]').forEach(b => b.onclick = () => openWizard('block', b.dataset.addblk));
 $('#add-layer').onclick = () => openWizard('layer');
@@ -1417,6 +1478,20 @@ async function openPath(path, name, mode = 'new') {
   }
 }
 
+// Sonidos que cambiaron de carpeta (se renombró o movió): se buscan por el nombre del archivo y se actualizan
+// las rutas del proyecto y los sonidos preferidos de los remates. Devuelve cuántos se arreglaron.
+async function relinkSounds(proj) {
+  const voices = ['kick', 'snare'], mine = voices.map(v => store.get('fillSample:' + v));
+  const paths = [...(proj?.fx || []).flatMap(f => [f.path, f.kick_path]), ...mine].filter(Boolean);
+  if (!paths.length) return 0;
+  let map;
+  try { map = (await api.postJSON('/api/relink', { paths })).paths; } catch { return 0; }
+  let n = 0;
+  for (const f of proj?.fx || []) for (const k of ['path', 'kick_path']) if (f[k] && map[f[k]]) { f[k] = map[f[k]]; n++; }
+  voices.forEach((v, i) => { if (mine[i] && map[mine[i]]) store.set('fillSample:' + v, map[mine[i]]); });
+  return n;
+}
+
 async function startProject(tid, my = LOAD.seq) {
   // se carga todo aparte y recién al final se reemplaza el proyecto (si en medio se eligió otra, se descarta)
   const tracks = { [tid]: await fetchTrackData(tid) };
@@ -1429,6 +1504,7 @@ async function startProject(tid, my = LOAD.seq) {
     proj = saved.proj;
   }
   if (!proj) proj = await api.postJSON(`/api/track/${tid}/template`, { template: S.config.default_template });
+  const moved = await relinkSounds(proj);
   if (stale(my)) return;
   S.tracks = tracks; S.mainTid = tid; S.prev = null; S.prevBuf = null; S.selected = null; S.cursor = 0; S.tlCursor = 0; S.prevCursor = 0;
   if (repairProject(proj, tid)) toast('Reparé este proyecto guardado: la canción había quedado dentro de la intro o la outro');
@@ -1439,6 +1515,7 @@ async function startProject(tid, my = LOAD.seq) {
   $('#play-prev').disabled = true;
   $('#ex-result').classList.add('hidden');
   changed();
+  if (moved) toast(moved === 1 ? 'Un sonido había cambiado de carpeta; ya lo encontré.' : `${moved} sonidos habían cambiado de carpeta; ya los encontré.`);
   if (!store.get('tour_done', false)) setTimeout(() => showTour(0), 700);
 }
 
@@ -1730,9 +1807,11 @@ function renderBatch() {
 }
 $('#b-start').onclick = async () => {
   try {
+    const opts = { paths: B.list.map(r => r.path), format: $('#b-format').value, outdir: $('#ex-dir').value, suffix: $('#ex-suffix').value };
+    const on_exists = await askExisting(opts);
+    if (!on_exists) return;
     const { job } = await api.postJSON('/api/batch', {
-      paths: B.list.map(r => r.path), template: $('#b-tpl').value, format: $('#b-format').value,
-      outdir: $('#ex-dir').value, suffix: $('#ex-suffix').value, xml: $('#b-xml').checked, normalize: $('#b-norm').checked, lufs: -9,
+      ...opts, template: $('#b-tpl').value, xml: $('#b-xml').checked, normalize: $('#b-norm').checked, lufs: -9, on_exists,
     });
     B.job = job; renderBatch();
     while (true) {

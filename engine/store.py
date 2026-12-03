@@ -267,6 +267,40 @@ class Track:
         ref = float(np.percentile(db["mix"], 95))
         return {k: np.clip((np.array(v) - ref + 30) / 30, 0, 1) for k, v in db.items()}
 
+    def clean_loop(self, L=2, steps=32):
+        """Base limpia: los L compases (alineados a la frase de la intro) cuya batería más se parece al patrón
+        típico de la canción. Los compases con remate, platillo o corte se apartan de ese patrón."""
+        g, f = self.grid, self.features
+        lo = self.suggest["intro_loop"]["start"]
+        off, bar_s = -g["first_bar"], g["bar"] * SR
+        idx, pats, lvls = [], [], []
+        for i in range(g["first_bar"], g["n_bars"]):
+            if f["drums"][i + off] < 0.5:
+                continue
+            a = int(round(g["g0"] * SR + i * bar_s))
+            b = int(round(a + bar_s))
+            if a < 0 or b > self.n:
+                continue
+            x = self.get("drums", a, b).mean(axis=0)
+            n = len(x) // steps
+            e = np.sqrt((x[:n * steps].reshape(steps, n) ** 2).mean(axis=1)) + 1e-9
+            pats.append(20 * np.log10(np.maximum(e / e.max(), 1e-3)))   # dónde caen los golpes (en fusas)
+            lvls.append(20 * np.log10(np.sqrt((x ** 2).mean()) + 1e-9))
+            idx.append(i)
+        if len(idx) < L + 2:
+            return {"start": lo, "bars": L}
+        P, lv = np.array(pats), np.array(lvls)
+        dev = np.sqrt(((P - np.median(P, axis=0)) ** 2).mean(axis=1)) / 10 + np.abs(lv - np.median(lv)) / 6
+        d = dict(zip(idx, dev))
+        best, bs = lo, 1e9
+        for s in idx:
+            if (s - lo) % 2 or not all(s + k in d for k in range(L)):
+                continue
+            sc = sum(d[s + k] for k in range(L)) + 0.01 * abs(s - lo)   # a igualdad, cerca de la intro
+            if sc < bs:
+                best, bs = s, sc
+        return {"start": int(best), "bars": L}
+
     def refine(self, base):
         """Afina la grilla automática al inicio real de los golpes: el detector trabaja a 20 ms
         por cuadro, así que la grilla puede quedar algunos ms corrida respecto del bombo."""
@@ -303,6 +337,7 @@ class Track:
         self.grid = make_grid(self.base, self.meta["duration"], self.meta.get("overrides"))
         self.features = self.bar_features()
         self.suggest = suggest(self.features, self.grid)
+        self.suggest["clean_loop"] = self.clean_loop()
         g = self.grid
         bc = music.bar_chroma(self.chroma, g, g["first_bar"], g["n_bars"])
         self.suggest["hook"] = music.find_hook(self.features, bc, g)
@@ -403,6 +438,53 @@ def _harmonic(stems):
     return (stems["other"] + stems["bass"] + 0.5 * stems["vocals"]).mean(axis=0)
 
 
+MOVED = CACHE / "moved.json"   # canciones que cambiaron de carpeta: {id nuevo: id del análisis que ya tenían}
+
+
+def _duration(path):
+    try:
+        import mutagen
+        return float(mutagen.File(str(path)).info.length)
+    except Exception:
+        return None
+
+
+def find_moved(path, tid):
+    """Una canción que se movió o cuya carpeta se renombró: su análisis (y su proyecto guardado) siguen sirviendo.
+    Se busca un análisis cuyo archivo ya no existe, con el mismo nombre y el mismo largo. Devuelve su id o None."""
+    try:
+        moved = json.loads(MOVED.read_text(encoding="utf-8"))
+    except Exception:
+        moved = {}
+    old = moved.get(tid)
+    if old and (CACHE / old / "meta.json").exists():
+        return old
+    dur, st = None, path.stat()
+    for m in CACHE.glob("*/meta.json"):
+        try:
+            meta = json.loads(m.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        op = Path(meta.get("path", ""))
+        if op.name.lower() != path.name.lower() or op.exists():
+            continue
+        if "size" in meta:
+            if meta["size"] != st.st_size:
+                continue
+        else:
+            dur = dur if dur is not None else _duration(path)
+            if dur is None or abs(dur - meta.get("duration", -9)) > 0.5:
+                continue
+        old = m.parent.name
+        meta.update(path=str(path.resolve()), size=st.st_size)
+        m.write_text(json.dumps(meta, indent=1), encoding="utf-8")
+        moved[tid] = old
+        MOVED.write_text(json.dumps(moved, indent=1), encoding="utf-8")
+        _tracks.pop(old, None)
+        return old
+    return None
+
+
 def analyze(path, cb=lambda p, m: None):
     path = Path(path)
     if not path.exists():
@@ -412,6 +494,10 @@ def analyze(path, cb=lambda p, m: None):
     if (d / "meta.json").exists():
         cb(1.0, "Listo (desde caché)")
         return tid
+    old = find_moved(path, tid)
+    if old:
+        cb(1.0, "Listo (la canción cambió de carpeta; se usa su análisis anterior)")
+        return old
     d.mkdir(parents=True, exist_ok=True)
 
     cb(0.02, "Decodificando audio…")
@@ -435,7 +521,7 @@ def analyze(path, cb=lambda p, m: None):
     pk = {"mix": peaks(mix).tolist(), **{k: peaks(v).tolist() for k, v in stems.items()},
           **{k: v.tolist() for k, v in band_peaks(mix).items()}}
     (d / "peaks.json").write_text(json.dumps(pk), encoding="utf-8")
-    meta = {"version": CACHE_VERSION, "path": str(path.resolve()), "duration": mix.shape[1] / SR,
+    meta = {"version": CACHE_VERSION, "path": str(path.resolve()), "size": path.stat().st_size, "duration": mix.shape[1] / SR,
             "tags": read_tags(path), "beats": beats.tolist(), "downbeats": downbeats.tolist(),
             "base_grid": base, "stem_scale": scales, "key": key, "overrides": {}}
     (d / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")

@@ -27,6 +27,9 @@ DEFAULT = "dj8"   # la que se aplica al abrir una canción
 BUILTIN = [
     {"id": "dj8", "name": "DJ 8 Base · batería + bajo + melodía",
      "intro": [{"anchor": "intro_loop", "offset": 0.0, "bars": 8.0, "repeat": 1, "mask": "DBO"}]},
+    # base de reggaetón sin remate: 2 compases parejos (sin redoble ni platillo) repetidos
+    {"id": "clean8", "name": "Base limpia 8 · sin remate",
+     "intro": [{"anchor": "clean_loop", "offset": 0.0, "bars": 2.0, "repeat": 4, "mask": "DBO"}]},
     {"id": "dj32", "name": "DJ 32 · batería → +bajo → +melodía",
      "intro": [S("intro_loop", "D", 16), S("intro_loop", "DB", 8), S("intro_loop", "DBO", 8)]},
     {"id": "hype32", "name": "Hype 32 · batería + coro acapella + redoble",
@@ -83,7 +86,8 @@ def find(tid_or_obj):
 # ---------------------------------------------------------------- aplicar
 def _anchors(track):
     sg = track.suggest
-    return {"intro_loop": sg["intro_loop"], "outro_loop": sg["outro_loop"], "hook": sg["hook"]}
+    return {"intro_loop": sg["intro_loop"], "outro_loop": sg["outro_loop"], "hook": sg["hook"],
+            "clean_loop": sg.get("clean_loop") or {"start": sg["intro_loop"]["start"], "bars": 2}}
 
 
 def song_blocks(track, mode="suggested"):

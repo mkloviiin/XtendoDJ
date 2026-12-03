@@ -41,8 +41,10 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 
 ### Arreglo por bloques
 - Intro, canción y outro se arman con loops de compases, cada uno con su inicio, largo, repeticiones y stems.
-- Plantillas incluidas (DJ 8 Base, DJ 32, DJ 16, Hype, solo batería, instrumental) y plantillas propias.
-  DJ 8 Base, ocho compases de batería, bajo y melodía sin voz, se aplica al abrir una canción.
+- Plantillas incluidas (DJ 8 Base, Base limpia, DJ 32, DJ 16, Hype, solo batería, instrumental) y plantillas
+  propias. DJ 8 Base, ocho compases de batería, bajo y melodía sin voz, se aplica al abrir una canción. Base
+  limpia repite los dos compases cuya batería más se parece al ritmo habitual de la canción, así la intro no
+  trae remates, platillos ni cortes de la propia canción.
   Por defecto se arma solo la intro y la canción sigue hasta su final natural. La outro es opcional y se agrega
   con las plantillas "con outro" o con bloques a mano.
 - El editor de estructura divide la canción por secciones para quitar, repetir o reordenar partes.
@@ -117,6 +119,9 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 
 ### Exportación
 - MP3 320 kbps, WAV o FLAC, con los tags y la carátula del archivo original.
+- El botón "Elegir" junto a la carpeta abre una ventana para escoger dónde se guardan los archivos.
+- Si en la carpeta ya hay un archivo con el mismo nombre, la app pregunta si reemplazarlo o guardar el nuevo como
+  "nombre (1)". En el lote pregunta una sola vez por todas las canciones.
 - Normalización opcional por sonoridad (LUFS) con limitador de picos.
 - `rekordbox_extended.xml` con la grilla (rampas incluidas), hot cues por sección y memory cues por bloque.
 - El procesamiento en lote aplica una plantilla a muchas canciones y las exporta todas.
@@ -164,6 +169,10 @@ compensa en el XML.
 
 La aplicación asume que su carpeta está **dentro de tu carpeta de música**. El buscador recorre la carpeta
 padre y la salida por defecto es `<carpeta de música>/Extended`.
+
+Puedes renombrar o mover carpetas dentro de ella sin problema. Los sonidos que cambiaron de carpeta se vuelven
+a encontrar por el nombre del archivo, y una canción movida conserva su análisis y su proyecto guardado (se
+reconoce por el nombre y el largo).
 
 ```
 Música/
@@ -230,6 +239,11 @@ superior la vuelve a mostrar.
 - Arrastra un bloque hacia la izquierda en su mismo lugar para solaparlo con el anterior, como al mezclar.
   La canción puede entrar unos compases antes de que termine la intro y suenan juntas. La tarjeta también
   tiene "Entra N compases antes" en "Efectos y tono".
+- Si lo arrastras hacia la derecha queda un silencio antes de él, por ejemplo una pausa entre la intro y la
+  canción. En la tarjeta aparece como "Silencio antes", hasta 64 compases.
+- Las tarjetas de bloques y capas muestran dos compases juntos. "Compás original" es de dónde se toma la parte
+  en la canción, y "en la mezcla" es dónde empieza en el tema final. Si escribes otro compás de mezcla en un
+  bloque principal, se mueve y queda solapado con el anterior o con un silencio después de él.
 - Haz doble clic en un bloque para editar su largo. Aparecen tiradores amarillos en sus bordes.
 - Los campos de compás de las tarjetas admiten cuartos de compás, así 0.5 es medio compás y 0.25 es un beat.
 - Arrastra el borde derecho para alargarlo o acortarlo. En un loop que se repite, agrega o quita repeticiones.
@@ -239,6 +253,9 @@ superior la vuelve a mostrar.
   tu pack recortado por delante se salta su comienzo y lo que queda sigue sonando en el mismo lugar, como en un
   DAW. Su tarjeta también tiene los campos "desde" y "dura" en segundos, y "Entero" lo deja completo otra vez.
   Los efectos generados (riser, repetición que se frena y otros) cambian su duración en compases.
+- Cada efecto tiene fade in y fade out. Su largo se elige en la tarjeta (de un cuarto de beat a 4 compases), o
+  arrastrando los cuadraditos blancos de arriba del bloque mientras está en modo edición. Los fades se dibujan
+  en el bloque como curvas.
 - La zona morada a la izquierda es el espacio antes de que empiece la canción. Los efectos que sueltas ahí
   suenan antes del compás 1.
 
@@ -269,9 +286,11 @@ bloque de la siguiente canción.
 
 Presiona **+ Efecto** en el cuadro Efectos. La ventana tiene dos pestañas, Generados y Mi pack (tus propios
 samples), y todos los sonidos se pueden escuchar antes. Los remates de batería abren la misma ventana desde
-**+ Remate** en el cuadro Capas. En "Dónde va" eliges el momento
-(inicio de la canción, cuando entra la canción después de la intro, el coro o el cursor de la línea de tiempo)
-y si el efecto termina justo ahí, para que suene antes, o empieza ahí.
+**+ Remate** en el cuadro Capas. El efecto nuevo empieza en el cursor de la línea de tiempo (o al inicio si no hay
+cursor), y desde ahí lo mueves arrastrándolo o escribiendo su compás en la tarjeta. Los compases de las tarjetas
+de capas y efectos se cuentan desde el inicio de la mezcla final y marcan dónde empieza a sonar (la tarjeta de un
+remate también muestra el compás donde cae su golpe final), y un efecto que está dentro de la canción
+conserva su lugar en ella aunque la intro se alargue.
 
 Las repeticiones que se frenan o aceleran son bloques de la intro. Se agregan con "+ Bloque" en la Intro,
 eligiendo como tipo "Repetición que se frena" o "Repetición que acelera". En su tarjeta puedes elegir el

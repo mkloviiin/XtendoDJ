@@ -29,7 +29,7 @@ export class Timeline {
       if (this.drag) return;
       const r = this.scroller.getBoundingClientRect();
       const h = this.hitInfo(e.clientX - r.left, e.clientY - r.top);
-      this.scroller.style.cursor = !h ? 'default' : h.mode !== 'move' ? 'ew-resize' : h.it.draggable ? 'grab' : 'pointer';
+      this.scroller.style.cursor = !h ? 'default' : h.mode.startsWith('fade') ? 'col-resize' : h.mode !== 'move' ? 'ew-resize' : h.it.draggable ? 'grab' : 'pointer';
     });
     this.scroller.addEventListener('wheel', e => {
       if (!e.ctrlKey) return; e.preventDefault();
@@ -90,10 +90,18 @@ export class Timeline {
     if (d) {
       if (d.mode === 'move') { t0 += d.dt; t1 += d.dt; }
       else if (d.mode === 'left') t0 = Math.min(t0 + d.dt, t1 - 0.05);
-      else t1 = Math.max(t1 + d.dt, t0 + 0.05);
+      else if (d.mode === 'right') t1 = Math.max(t1 + d.dt, t0 + 0.05);
     }
     const x0 = this.tToX(t0), x1 = Math.max(x0 + 6, this.tToX(t1));
     return { x0, x1, y, h };
+  }
+  // fades del elemento en segundos (con el arrastre en curso), sin pasarse del largo del bloque
+  fadeOf(it) {
+    let fi = it.fade?.in || 0, fo = it.fade?.out || 0;
+    const d = this.drag && this.drag.item === it ? this.drag : null, len = Math.max(0.01, it.t1 - it.t0);
+    if (d?.mode === 'fadein') fi = Math.min(Math.max(0, fi + d.dt), len - fo);
+    if (d?.mode === 'fadeout') fo = Math.min(Math.max(0, fo - d.dt), len - fi);
+    return { in: fi, out: fo };
   }
   laneAt(y) {
     const L = this.lanes();
@@ -136,6 +144,14 @@ export class Timeline {
       if (it.resizable?.right && x >= r.x1 - E && x <= r.x1 + slack) return { it, mode: 'right' };
       return null;
     };
+    const ed0 = this.items.find(i => i.key === this.editKey);
+    if (ed0?.fade) {   // tiradores de fade: el cuadradito de arriba, donde termina el fade de entrada o empieza el de salida
+      const r = this.rectOf(ed0), f = this.fadeOf(ed0);
+      if (y >= r.y - 3 && y <= r.y + 9) {
+        if (Math.abs(x - (r.x0 + f.in * this.pps)) <= 6) return { it: ed0, mode: 'fadein' };
+        if (Math.abs(x - (r.x1 - f.out * this.pps)) <= 6) return { it: ed0, mode: 'fadeout' };
+      }
+    }
     const it = items.find(under);
     if (it) return edgeOf(it, 0) || { it, mode: 'move' };
     const ed = this.items.find(i => i.key === this.editKey);
@@ -154,14 +170,20 @@ export class Timeline {
       if (Math.abs(dx) > 3) moved = true;
       if (moved && canDrag) {
         this.drag = { item: h.it, mode: h.mode, dt: dx / this.pps, pointer: this.xToT(ev.clientX - rect.left), lane: this.laneAt(ev.clientY - rect.top) };
-        this.scroller.style.cursor = h.mode === 'move' ? 'grabbing' : 'ew-resize';
+        this.scroller.style.cursor = h.mode === 'move' ? 'grabbing' : h.mode.startsWith('fade') ? 'col-resize' : 'ew-resize';
         this.draw();
       }
     };
     const up = () => {
       removeEventListener('mousemove', move); removeEventListener('mouseup', up);
       if (moved && canDrag && this.drag) {
-        const { item: it, mode, dt, pointer, lane } = this.drag; this.drag = null;
+        const { item: it, mode, dt, pointer, lane } = this.drag;
+        if (mode === 'fadein' || mode === 'fadeout') {
+          const f = this.fadeOf(it); this.drag = null;
+          this.o.onFade?.(it, mode === 'fadein' ? 'in' : 'out', mode === 'fadein' ? f.in : f.out);
+          return;
+        }
+        this.drag = null;
         if (mode === 'move') this.o.onMove?.(it, it.t0 + dt, it.kind === 'main' ? this.dropTarget(it, pointer, lane) : pointer);
         else this.o.onResize?.(it, mode, mode === 'left' ? it.t0 + dt : it.t1 + dt);
       } else if (h) this.o.onSelect?.(h.it);
@@ -255,10 +277,25 @@ export class Timeline {
         c.strokeRect(r.x0 + .75, r.y + .75, r.x1 - r.x0 - 1.5, r.h - 1.5);
         c.setLineDash([]); c.lineWidth = 1;
       }
+      if (it.fade) {  // fades: se oscurece lo que el fade le quita al volumen y se dibuja la curva
+        const f = this.fadeOf(it), xi = r.x0 + f.in * this.pps, xo = r.x1 - f.out * this.pps, yb = r.y + r.h, yt = r.y + 1;
+        const ramp = (xa, xb, up) => {
+          const n = Math.max(2, Math.ceil(Math.abs(xb - xa) / 3)), pts = [];
+          for (let k = 0; k <= n; k++) {
+            const t = k / n, g = (1 - Math.cos(Math.PI * (up ? t : 1 - t))) / 2;
+            pts.push([xa + (xb - xa) * t, yb - (yb - yt) * g]);
+          }
+          c.fillStyle = '#0a0a0bb8'; c.beginPath(); c.moveTo(xa, yt); pts.forEach(([px, py]) => c.lineTo(px, py)); c.lineTo(xb, yt); c.closePath(); c.fill();
+          c.strokeStyle = '#ededeecc'; c.lineWidth = 1.2; c.beginPath(); pts.forEach(([px, py], k) => (k ? c.lineTo(px, py) : c.moveTo(px, py))); c.stroke(); c.lineWidth = 1;
+        };
+        if (f.in > 0.001) ramp(r.x0, xi, true);
+        if (f.out > 0.001) ramp(xo, r.x1, false);
+        if (editing) { c.fillStyle = '#ededee'; c.fillRect(xi - 3, r.y + 1, 6, 6); c.fillRect(xo - 3, r.y + 1, 6, 6); }
+      }
       if (editing) {  // tiradores de los bordes que se pueden estirar
         c.fillStyle = '#ffb02e';
-        if (it.resizable?.left) c.fillRect(r.x0, r.y + 2, 4, r.h - 4);
-        if (it.resizable?.right) c.fillRect(r.x1 - 4, r.y + 2, 4, r.h - 4);
+        if (it.resizable?.left) c.fillRect(r.x0, r.y + (it.fade ? 8 : 2), 4, r.h - (it.fade ? 10 : 4));
+        if (it.resizable?.right) c.fillRect(r.x1 - 4, r.y + (it.fade ? 8 : 2), 4, r.h - (it.fade ? 10 : 4));
       }
       c.save(); c.beginPath(); c.rect(r.x0, r.y, r.x1 - r.x0, r.h); c.clip();
       c.fillStyle = '#ededee'; c.font = `600 ${it.kind === 'main' ? 12 : 11}px Barlow, system-ui`;
@@ -281,9 +318,9 @@ export class Timeline {
       };
       if (tg.list === it.list && tg.index === it.index) {  // mismo lugar: se ajusta el solape
         if (it.prevEnd != null) {
-          const n = Math.max(0, Math.min(it.prevLen / 4, snapBeats(it.prevEnd - this.tm.beatAt(it.t0 + this.drag.dt)) / 4));
+          const n = Math.max(-64, Math.min(it.prevLen / 4, snapBeats(it.prevEnd - this.tm.beatAt(it.t0 + this.drag.dt)) / 4));
           const r = this.rectOf(it);
-          tag(n ? `Entra ${+n.toFixed(2)} c. antes` : 'Sin solape', Math.max(2, r.x0 + 4), r.y - 14);
+          tag(n > 0 ? `Entra ${+n.toFixed(2)} c. antes` : n < 0 ? `Silencio de ${+(-n).toFixed(2)} c.` : 'Pegado a lo anterior', Math.max(2, r.x0 + 4), r.y - 14);
         }
       } else {
         const [ly, lh] = tg.list === 'song' ? L.main : L.io, x = Math.round(this.tToX(tg.t));

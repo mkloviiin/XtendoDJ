@@ -62,13 +62,14 @@ export const snapBarsStep = () => { const s = snapStep(); return s ? s / 4 : 0.0
 // Mapa de tempo (igual al del servidor): tiempo de cada beat de salida.
 export function mainBlocks(p) { return ROLES.flatMap(r => (p[r] || []).map(b => ({ ...b, role: r }))); }
 // Beat de inicio de cada bloque principal (igual que place() del servidor): uno tras otro, salvo que un
-// bloque tenga `overlap` (compases), que lo hace entrar antes de que termine el anterior.
+// bloque tenga `overlap` (compases), que lo hace entrar antes de que termine el anterior (negativo = silencio entre los dos).
+export const MAX_GAP = 64;
 export function placeBlocks(p) {
   const out = [], idx = { intro: 0, song: 0, outro: 0 };
   let prevEnd = 0, prevLen = 0;
   mainBlocks(p).forEach((b, i) => {
     const len = r6(b.bars * b.repeat * 4);   // beats (pueden ser fraccionarios)
-    const ov = i === 0 ? 0 : r6(Math.min(Math.max(+b.overlap || 0, 0) * 4, prevLen));
+    const ov = i === 0 ? 0 : r6(Math.min(Math.max(+b.overlap || 0, -MAX_GAP) * 4, prevLen));
     const start = prevEnd - ov;
     out.push({ b, role: b.role, index: idx[b.role]++, start, len, prevEnd: i ? prevEnd : null, prevLen });
     prevEnd = start + len; prevLen = len;

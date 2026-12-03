@@ -40,8 +40,10 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
 
 ### Arrangement
 - Intro, song and outro built from loops of bars, each with its own start, length, repeats and active stems.
-- Built-in templates (DJ 8 Base, DJ 32, DJ 16, Hype, drums only, instrumental) and your own saved templates.
-  DJ 8 Base, eight bars of drums, bass and melody without vocals, is applied when a song is opened.
+- Built-in templates (DJ 8 Base, Base limpia, DJ 32, DJ 16, Hype, drums only, instrumental) and your own saved
+  templates. DJ 8 Base, eight bars of drums, bass and melody without vocals, is applied when a song is opened.
+  Base limpia (clean base) repeats the two bars whose drums are closest to the usual beat of the song, so the
+  intro has no drum fill, crash or break from the song itself.
   By default only the intro is built and the song plays through to its natural ending. Outros are optional,
   through the "con outro" templates or blocks added by hand.
 - A structure editor splits the song into sections so you can remove, repeat or reorder parts.
@@ -114,6 +116,9 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
 
 ### Export
 - MP3 320 kbps, WAV or FLAC, keeping the tags and cover art of the original file.
+- The "Elegir" (choose) button next to the folder opens a window to pick where the files are saved.
+- If a file with the same name is already in the folder, the app asks whether to replace it or save the new one
+  as "name (1)". Batch processing asks once for all the songs.
 - Optional loudness normalization (LUFS) with a peak limiter.
 - `rekordbox_extended.xml` with the beat grid (tempo ramps included), hot cues per section and memory
   cues per block.
@@ -162,6 +167,9 @@ and compensated in the XML.
 
 The app expects its folder to sit **inside your music folder**. The search bar scans the parent folder,
 and exports go to `<music folder>/Extended` by default.
+
+Renaming or moving folders inside it is safe. Sounds that changed folder are found again by their file
+name, and a song that moved keeps its analysis and its saved project (it is matched by name and length).
 
 ```
 Music/
@@ -229,6 +237,11 @@ shows it again.
 - Drag a block left within its own place to make it overlap the previous one, as in a DJ mix. The song can
   come in a few bars before the intro ends, and both play together. The card also has "Entra N compases antes"
   (comes in N bars earlier) under "Efectos y tono".
+- Drag it right instead to leave silence before it, for example a break between the intro and the song. The
+  card shows it as "Silencio antes" (silence before), up to 64 bars.
+- Block and layer cards show two bars side by side. "Compás original" is where the part is taken from in the
+  source song, and "en la mezcla" (in the mix) is where it starts in the final track. Typing a new mix bar on a
+  main block moves it, so it overlaps the previous block or leaves silence after it.
 - Double-click a block to edit its length. Yellow handles appear on its edges.
 - Bar fields in the cards accept quarters of a bar, so 0.5 is half a bar and 0.25 is one beat.
 - Drag the right edge to lengthen or shorten it. On a loop that repeats, this adds or removes repetitions.
@@ -237,6 +250,9 @@ shows it again.
   pack trimmed at the front skips its beginning and the rest keeps playing where it was, as in a DAW. Its card
   also has "desde" (from) and "dura" (lasts) fields in seconds, and "Entero" (whole) brings back the full sound.
   Generated effects (riser, slow-down repeat and others) change their length in bars.
+- Every effect has a fade in and a fade out. Pick their length on the card (from a quarter beat to 4 bars), or
+  drag the small white squares at the top of the block while it is in edit mode. The fades are drawn on the
+  block as curves.
 - The purple area at the left is the space before the song starts. Effects dropped there play before bar 1.
 
 ### Hype intro
@@ -266,9 +282,9 @@ Add a block to the outro (a drum loop, for example), open "Efectos y tono", enab
 Click **+ Efecto** in the Effects panel. The window has two tabs, Generados (generated) and Mi pack (your own
 samples), and every sound can be previewed. Drum fills open the same window from **+ Remate** in the Layers
 panel.
-Under "Dónde va" (where it goes) you choose the moment (start of the song, where the song comes in after the
-intro, the chorus or the timeline cursor) and whether the effect ends right there, so it plays before, or starts
-there.
+The new effect starts at the timeline cursor (or at the start if the cursor is not set). From there you move it
+by dragging it, or by typing its bar in the card. Bars on the layer and effect cards count from the start of the
+final mix and mark where the sound starts (a drum fill card also shows the bar where its last hit lands), and an effect anchored inside the song keeps its place in the song if the intro gets longer.
 
 The slow-down and speed-up repeats are intro blocks. Add them with "+ Bloque" in the Intro and pick
 "Repetición que se frena" or "Repetición que acelera" as the type. In the block card you can pick the exact
