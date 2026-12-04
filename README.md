@@ -137,12 +137,18 @@ The grid view below is zoomed in on the kicks, with a line on every beat.
 | Time-stretching, tempo ramps and pitch shifting | [Rubber Band](https://breakfastquay.com/rubberband/) through `pylibrb` |
 | Loudness (LUFS) | `pyloudnorm` |
 | Server | FastAPI and Uvicorn |
+| Window | [pywebview](https://pywebview.flowrl.com/) with Microsoft Edge WebView2 |
 | Interface | Plain HTML, CSS and JavaScript with no build step, audio through the Web Audio API, and a waveform colored by frequency band (lows, mids and highs) |
 
 The grid is modeled as a constant tempo. It is fitted to the detected beats with a robust regression,
 corrected when the detector switches between half-time and normal time, and then refined by measuring the
 onset of about 150 hits on the drum stem. Tempo ramps use Rubber Band in real-time mode with calibrated
 latency compensation, with a measured error below 3 ms on ramps from 95 to 128 BPM.
+
+Stem separation works on overlapping pieces of the song. When the GPU has free video memory, the app runs up
+to four pieces at a time, in half precision on cards with tensor cores (RTX 20 series and later), and goes
+down to smaller batches if memory runs out. While the GPU detects the beats, the processor already computes
+the key, compresses the stems and draws the waveforms.
 
 rekordbox grids come from the `ANLZ0000.DAT` files rekordbox keeps for each analyzed track (the PQTZ beat
 grid tag, as documented by Deep Symmetry). MP3 files with a LAME header are decoded about 51 ms later by
@@ -156,10 +162,11 @@ and compensated in the XML.
 
 - Windows 10 or 11. On macOS and Linux, run `server.py` directly (see below).
 - Python 3.12.
-- An NVIDIA GPU with 4 GB of VRAM or more is recommended. Stem separation takes about 20 seconds per song
-  on a GPU and several minutes on a CPU.
+- An NVIDIA GPU with 4 GB of VRAM or more is recommended. Stem separation takes about 10 seconds per song
+  on an RTX 3050 and several minutes on a CPU.
 - About 4 GB of disk space for dependencies and models, plus about 100 MB of cache per analyzed song.
-- A modern browser (Edge, Chrome or Firefox).
+- Microsoft Edge WebView2, which comes with Windows 10 and 11. On other systems the app opens in a modern
+  browser.
 
 ---
 
@@ -185,7 +192,8 @@ Music/
 2. Clone or download this repository into your music folder.
 3. Run `instalar.bat`. It creates a virtual environment in `.venv` and installs PyTorch (with CUDA when it
    finds an NVIDIA GPU) along with the other dependencies.
-4. Run `iniciar.bat`. Your browser opens at `http://127.0.0.1:8765`.
+4. Run `iniciar.bat`. The app opens in its own window, with no browser and no console window. Closing it
+   stops the app. If something fails, the details are written to `data/xtendodj.log`.
 
 The Demucs and beat_this models (about 160 MB) are downloaded the first time you analyze a song.
 
@@ -202,7 +210,12 @@ pip install -r requirements.txt
 python server.py
 ```
 
-The `--no-browser` option starts the server without opening the browser.
+`python server.py` opens the app in the browser at `http://127.0.0.1:8765`. The `--window` option opens it
+in its own window instead, and `--no-browser` starts the server without opening anything.
+
+Projects, preferences and recent songs are saved in the `data/` folder, so the window and the browser show
+the same ones. Projects from an earlier version, which only lived in the browser, are copied there the first
+time that browser opens `http://127.0.0.1:8765` while the new version is running.
 
 ---
 
@@ -213,7 +226,7 @@ The interface is in Spanish. Button names appear below as they show in the app, 
 ### Making an extended version
 
 1. Search for a song in the top bar, open it from disk or drag it into the window.
-   The first analysis takes 30 to 50 seconds on a GPU and is cached after that.
+   The first analysis takes 15 to 30 seconds on a GPU and is cached after that.
 2. Check the BPM and the grid. If something is off, see [Adjusting the beat grid](#adjusting-the-beat-grid).
 3. The DJ 32 template is applied by default. It builds a 32-bar intro (drums, then bass, then melody)
    followed by the full song. To change it, pick another template or use the "+ Bloque" button of each
@@ -390,6 +403,7 @@ in a fill card. Without rekordbox installed, the app simply uses its own beat de
 | File or folder | Contents |
 |---|---|
 | `cache/` | Stems and analysis for each song. Safe to delete to free up space. |
+| `data/` | Projects, preferences, the window's own data and the log (`xtendodj.log`). |
 | `templates.json` | Templates saved by the user. |
 | `fills.json` | Drum fills created in the Studio. |
 | `uploads/` | Copies of files dragged into the window. |
@@ -417,7 +431,7 @@ static/
 docs/img/            README screenshots
 media/remates/       Audio examples of every drum fill pattern
 instalar.bat         Windows installer
-iniciar.bat          Windows launcher
+iniciar.bat          Windows launcher (opens the app in its own window)
 ```
 
 The project format, shared by the interface, the templates and the server, is documented at the top of

@@ -34,6 +34,8 @@ MUSIC = ROOT.parent
 STATIC = ROOT / "static"
 UPLOADS = ROOT / "uploads"
 SETTINGS = ROOT / "settings.json"
+# proyectos y preferencias de la interfaz, registro de la ventana (XTENDODJ_DATA: otra carpeta, para pruebas)
+DATA = Path(os.environ.get("XTENDODJ_DATA") or ROOT / "data")
 PORT = 8765
 SKIP_DIRS = {"App", "PioneerDJ", "rekordbox", ".venv", "cache", "uploads"}
 
@@ -399,6 +401,73 @@ def index():
                         f'<script type="importmap">{json.dumps(importmap)}</script>\n'
                         f'<script type="module" src="/static/js/app.js?v={v}">')
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+# ---------------------------------------------------------------- datos de la interfaz en disco
+# Proyectos guardados, preferencias y sonidos elegidos. Antes vivían solo en el navegador (localStorage);
+# ahora se guardan también en data/store, así los ve igual la ventana de la app que cualquier navegador.
+KV_DIR = DATA / "store"
+_kv = {"items": None}
+_kv_lock = threading.Lock()
+
+
+def _kv_file(k):
+    return KV_DIR / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', k)[:80]}-{hashlib.sha1(k.encode()).hexdigest()[:8]}.json"
+
+
+def _kv_items():
+    if _kv["items"] is None:
+        items = {}
+        for f in KV_DIR.glob("*.json") if KV_DIR.exists() else []:
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+                items[d["k"]] = d
+            except Exception:
+                pass
+        _kv["items"] = items
+    return _kv["items"]
+
+
+def _kv_put(k, v, seq):
+    with _kv_lock:
+        items = _kv_items()
+        if k in items and seq <= items[k].get("seq", 0):
+            return False          # llegó tarde una versión más vieja: se ignora
+        d = {"k": k, "v": v, "seq": seq}
+        KV_DIR.mkdir(parents=True, exist_ok=True)
+        f = _kv_file(k)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, f)
+        items[k] = d
+        return True
+
+
+class KvPut(BaseModel):
+    k: str = Field(min_length=1, max_length=300)
+    v: str = Field(max_length=20_000_000)
+    seq: int = 0
+
+
+@app.get("/api/kv")
+def kv_all():
+    with _kv_lock:
+        return {k: d["v"] for k, d in _kv_items().items()}
+
+
+@app.put("/api/kv")
+def kv_put(req: KvPut):
+    return {"saved": _kv_put(req.k, req.v, req.seq)}
+
+
+@app.post("/api/kv/import")
+def kv_import(items: Dict[str, str]):
+    """Lo que había solo en un navegador se copia al disco (sin pisar lo que ya está guardado)."""
+    n = 0
+    for k, v in items.items():
+        if k.startswith("xs:") and len(k) <= 300 and k not in _kv_items():
+            n += _kv_put(k, v, 1)
+    return {"imported": n}
 
 
 @app.get("/api/config")
@@ -866,9 +935,74 @@ def reveal(req: PathReq):
     return {"ok": True}
 
 
+def free_port(start):
+    import socket
+    for p in range(start, start + 50):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", p))
+                return p
+            except OSError:
+                continue
+    raise RuntimeError("No hay un puerto libre para la app")
+
+
+LOADING_HTML = """<!doctype html><html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;
+justify-content:center;gap:18px;background:#0A0A0B;color:#8A8A93;font:15px system-ui,sans-serif">
+<svg width="72" height="72" viewBox="0 0 240 240"><rect width="240" height="240" rx="60" fill="#18181B"/><rect x="36" y="56" width="80" height="40" rx="6" fill="#4A4A54"/>
+<rect x="36" y="104" width="168" height="40" rx="6" fill="#FF6A13"/><rect x="36" y="152" width="112" height="40" rx="6" fill="#4A4A54"/></svg>
+<div style="color:#EDEDEE;font-size:22px;letter-spacing:2px;font-weight:700"><span style="color:#FF6A13">X</span>TENDO<span style="color:#FF6A13">DJ</span></div>
+<div>Abriendo…</div></body></html>"""
+
+
+def run_window(port):
+    """XtendoDJ en su propia ventana (con el motor de Edge, WebView2) en vez del navegador. La ventana aparece
+    de inmediato con "Abriendo…" y carga la app cuando el servidor (que corre en este mismo proceso) está listo.
+    Al cerrar la ventana se cierra todo."""
+    t0 = time.time()
+    import webview
+    print(f"  ventana: pywebview cargado en {time.time() - t0:.1f}s")
+    if os.name == "nt":   # la app se agrupa con su propio ícono en la barra de tareas (no como Python)
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("XtendoDJ.App")
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    icon = next((str(p) for p in (STATIC / "logo.ico", STATIC / "logo.ico.ico") if p.exists()), None)
+    win = webview.create_window("XtendoDJ", html=LOADING_HTML, width=1500, height=950, min_size=(1000, 650),
+                                background_color="#0A0A0B", text_select=True, maximized=True)
+
+    def boot():
+        for _ in range(1200):
+            if server.started:
+                break
+            time.sleep(0.05)
+        print(f"  servidor listo a los {time.time() - t0:.1f}s (puerto {port})")
+        win.load_url(f"http://127.0.0.1:{port}")
+        executor.submit(store.warmup)
+
+    webview.start(boot, private_mode=False, storage_path=str(DATA / "webview"), icon=icon)
+    server.should_exit = True
+    os._exit(0)   # termina también los trabajos que quedaron corriendo (separación, exportación)
+
 if __name__ == "__main__":
     if "--port" in sys.argv:
         PORT = int(sys.argv[sys.argv.index("--port") + 1])
+    if "--window" in sys.argv:
+        DATA.mkdir(parents=True, exist_ok=True)
+        if sys.stdout is None or sys.stderr is None:   # sin consola (pythonw): los mensajes van a un archivo
+            sys.stdout = sys.stderr = open(DATA / "xtendodj.log", "a", encoding="utf-8", buffering=1)
+        print(f"\n---- {time.strftime('%Y-%m-%d %H:%M:%S')} XtendoDJ")
+        try:
+            run_window(free_port(PORT))
+        except Exception as e:
+            traceback.print_exc()
+            if os.name == "nt":
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(None, f"No se pudo abrir XtendoDJ en su ventana:\n{e}\n\nDetalle en {DATA / 'xtendodj.log'}.\n"
+                                                 "Se abrirá en el navegador.", "XtendoDJ", 0x30)
+            PORT = free_port(PORT)
+        else:
+            sys.exit(0)
     url = f"http://127.0.0.1:{PORT}"
     print(f"\n  XtendoDJ corriendo en {url}\n  (cierra esta ventana para detenerlo)\n")
     if "--no-browser" not in sys.argv:

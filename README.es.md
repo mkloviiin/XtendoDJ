@@ -139,6 +139,7 @@ La vista de grilla de abajo está con zoom sobre los bombos, con una línea en c
 | Time-stretch, rampas y pitch-shift | [Rubber Band](https://breakfastquay.com/rubberband/) vía `pylibrb` |
 | Sonoridad (LUFS) | `pyloudnorm` |
 | Servidor | FastAPI y Uvicorn |
+| Ventana | [pywebview](https://pywebview.flowrl.com/) con Microsoft Edge WebView2 |
 | Interfaz | HTML, CSS y JavaScript sin paso de compilación, audio con la Web Audio API y una onda coloreada por banda de frecuencia (graves, medios y agudos) |
 
 La grilla se modela como tempo constante. Se ajusta a los beats detectados con una regresión robusta, se
@@ -152,16 +153,22 @@ más tarde que ffmpeg, que descarta el retardo del codificador, así que la app 
 Los MP3 exportados se escriben sin esa cabecera, y el retardo del codificador se mide en cada exportación y se
 compensa en el XML.
 
+La separación de stems trabaja sobre trozos de la canción que se solapan. Si la GPU tiene memoria de video
+libre, la app procesa hasta cuatro trozos a la vez, en media precisión en las tarjetas con núcleos tensor
+(RTX 20 en adelante), y usa lotes más chicos si la memoria se acaba. Mientras la GPU detecta los beats, el
+procesador ya calcula la tonalidad, comprime los stems y dibuja las ondas.
+
 ---
 
 ## Requisitos
 
 - Windows 10 u 11. En macOS y Linux se ejecuta `server.py` directamente (ver más abajo).
 - Python 3.12.
-- Se recomienda una GPU NVIDIA con 4 GB de VRAM o más. La separación de stems tarda unos 20 segundos por
-  canción con GPU y varios minutos con CPU.
+- Se recomienda una GPU NVIDIA con 4 GB de VRAM o más. La separación de stems tarda unos 10 segundos por
+  canción con una RTX 3050 y varios minutos con CPU.
 - Unos 4 GB de disco para dependencias y modelos, más unos 100 MB de caché por canción analizada.
-- Un navegador moderno (Edge, Chrome o Firefox).
+- Microsoft Edge WebView2, que viene con Windows 10 y 11. En otros sistemas la app se abre en un navegador
+  moderno.
 
 ---
 
@@ -188,7 +195,8 @@ Música/
 2. Clona o descarga el repositorio dentro de tu carpeta de música.
 3. Ejecuta `instalar.bat`. Crea un entorno virtual en `.venv` e instala PyTorch (con CUDA si detecta una GPU
    NVIDIA) y el resto de las dependencias.
-4. Ejecuta `iniciar.bat`. El navegador se abre en `http://127.0.0.1:8765`.
+4. Ejecuta `iniciar.bat`. La app se abre en su propia ventana, sin navegador y sin consola. Al cerrarla se
+   detiene la app. Si algo falla, el detalle queda en `data/xtendodj.log`.
 
 Los modelos de Demucs y beat_this (unos 160 MB) se descargan la primera vez que analizas una canción.
 
@@ -205,7 +213,13 @@ pip install -r requirements.txt
 python server.py
 ```
 
-La opción `--no-browser` inicia el servidor sin abrir el navegador.
+`python server.py` abre la app en el navegador en `http://127.0.0.1:8765`. La opción `--window` la abre en su
+propia ventana, y `--no-browser` inicia el servidor sin abrir nada.
+
+Los proyectos, las preferencias y las canciones recientes se guardan en la carpeta `data/`, así que la
+ventana y el navegador muestran los mismos. Los proyectos de una versión anterior, que solo estaban en el
+navegador, se copian ahí la primera vez que ese navegador abre `http://127.0.0.1:8765` con la versión nueva
+corriendo.
 
 ---
 
@@ -214,7 +228,7 @@ La opción `--no-browser` inicia el servidor sin abrir el navegador.
 ### Crear una extended
 
 1. Busca una canción en la barra superior, ábrela desde el disco o arrástrala a la ventana.
-   El primer análisis tarda entre 30 y 50 segundos con GPU y después queda en caché.
+   El primer análisis tarda entre 15 y 30 segundos con GPU y después queda en caché.
 2. Revisa el BPM y la grilla. Si algo no calza, ve a [Ajustar la grilla](#ajustar-la-grilla).
 3. La plantilla DJ 32 se aplica por defecto. Arma una intro de 32 compases (batería, luego bajo, luego
    melodía) seguida de la canción completa. Para cambiarla, elige otra plantilla o usa el botón "+ Bloque" de
@@ -399,6 +413,7 @@ elijas en la tarjeta de un remate. Sin rekordbox instalado, la app usa su propia
 | Archivo o carpeta | Contenido |
 |---|---|
 | `cache/` | Stems y análisis de cada canción. Se puede borrar para liberar espacio. |
+| `data/` | Proyectos, preferencias, datos propios de la ventana y el registro (`xtendodj.log`). |
 | `templates.json` | Plantillas guardadas por el usuario. |
 | `fills.json` | Redobles creados en el Studio. |
 | `uploads/` | Copias de los archivos arrastrados a la ventana. |
@@ -425,7 +440,7 @@ static/
 docs/img/            Capturas del README
 media/remates/       Ejemplos de audio de cada patrón de remate
 instalar.bat         Instalación en Windows
-iniciar.bat          Inicio en Windows
+iniciar.bat          Inicio en Windows (abre la app en su propia ventana)
 ```
 
 El formato de proyecto, que comparten la interfaz, las plantillas y el servidor, está documentado al inicio

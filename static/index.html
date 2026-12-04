@@ -6,6 +6,23 @@
   <title>XtendoDJ</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css">
+  <script>
+    // Proyectos y preferencias guardados en disco (data/store): se cargan antes que la app, así la ventana de
+    // XtendoDJ y cualquier navegador ven lo mismo. Lo que este navegador tenía y el disco no, se sube.
+    (function () {
+      try {
+        var x = new XMLHttpRequest(); x.open('GET', '/api/kv', false); x.send();
+        if (x.status !== 200) return;
+        var disk = JSON.parse(x.responseText), up = {}, n = 0, k;
+        for (k in disk) localStorage.setItem(k, disk[k]);
+        for (var i = 0; i < localStorage.length; i++) {
+          k = localStorage.key(i);
+          if (k.indexOf('xs:') === 0 && !(k in disk)) { up[k] = localStorage.getItem(k); n++; }
+        }
+        if (n) fetch('/api/kv/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(up) });
+      } catch (e) { }
+    })();
+  </script>
 </head>
 <body>
 <header>

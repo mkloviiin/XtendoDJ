@@ -23,3 +23,6 @@ rekordbox_extended.xml
 
 # audios de prueba locales
 opciones_remate/
+
+# proyectos y preferencias guardados por la interfaz, registro de la ventana
+data/

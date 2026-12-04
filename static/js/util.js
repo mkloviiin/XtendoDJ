@@ -36,9 +36,16 @@ export const api = {
   async del(u) { const r = await fetch(u, { method: 'DELETE' }); if (!r.ok) throw new Error(await errText(r)); return r.json(); },
 };
 
+let kvSeq = 0;
 export const store = {
   get(k, d) { try { const v = localStorage.getItem('xs:' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('xs:' + k, JSON.stringify(v)); } catch { } },
+  set(k, v) {
+    const raw = JSON.stringify(v);
+    try { localStorage.setItem('xs:' + k, raw); } catch { }
+    // también al disco (data/store); seq ordena los guardados si llegan desordenados
+    const body = JSON.stringify({ k: 'xs:' + k, v: raw, seq: Date.now() * 1000 + (kvSeq = (kvSeq + 1) % 1000) });
+    fetch('/api/kv', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: body.length < 60000 }).catch(() => { });
+  },
 };
 
 const r6 = v => Math.round(v * 1e6) / 1e6;

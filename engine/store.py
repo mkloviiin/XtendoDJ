@@ -54,6 +54,66 @@ def warmup():
     import librosa  # noqa: F401  (la primera carga es lenta)
 
 
+class _BatchPool:
+    """Para demucs.apply_model: en vez de pasar los trozos de la canción por el modelo de a uno, los junta
+    de a `bs` (todos rellenados al mismo largo) y los procesa juntos en la GPU. Mismo resultado, más rápido.
+    Con `half`, la GPU calcula en media precisión (fp16): la diferencia con fp32 queda unos 60 dB por debajo de
+    la señal, inaudible."""
+
+    def __init__(self, bs, half=False):
+        self.bs, self.half, self.jobs, self.out = bs, half, [], {}
+
+    def submit(self, fn, model, chunk, **kw):
+        i = len(self.jobs)
+        self.jobs.append((model, chunk, kw))
+        pool = self
+
+        class _Fut:
+            def result(self_):
+                if i not in pool.out:
+                    pool._run_from(i)
+                return pool.out.pop(i)
+        return _Fut()
+
+    @staticmethod
+    def _valid(model, chunk, kw):
+        from demucs.htdemucs import HTDemucs
+        seg = kw.get("segment")
+        if isinstance(model, HTDemucs) and seg is not None:
+            return int(seg * model.samplerate)
+        return model.valid_length(chunk.length) if hasattr(model, "valid_length") else chunk.length
+
+    def _run_from(self, i):
+        import torch
+        import demucs.apply as dapply
+        group = [j for j in range(i, min(len(self.jobs), i + self.bs)) if j not in self.out]
+        model, _, kw = self.jobs[group[0]]
+        x = torch.stack([self.jobs[j][1].padded(self._valid(*self.jobs[j]))[0] for j in group]).to(kw.get("device"))
+        with torch.no_grad():
+            with torch.autocast("cuda", dtype=torch.float16, enabled=self.half):
+                y = model(x).float()
+            if self.half and not torch.isfinite(y).all():   # por si fp16 se desborda: ese lote en fp32
+                y = model(x)
+        for k, j in enumerate(group):
+            self.out[j] = dapply.center_trim(y[k:k + 1], self.jobs[j][1].length)
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        self.jobs.clear()
+        self.out.clear()
+
+
+def _gpu_plan():
+    """Cuántos trozos procesar juntos y si usar fp16, según la tarjeta de video de este PC.
+    Cada trozo extra ocupa unos 0,35 GB de memoria de video; más de 4 ya no acelera."""
+    import torch
+    if not torch.cuda.is_available():
+        return 1, False
+    free, _ = torch.cuda.mem_get_info()
+    bs = int((free / 2**30 - 1.2) / 0.4) + 1   # deja margen para el resto (beats, otras apps)
+    half = torch.cuda.get_device_capability()[0] >= 7   # núcleos tensor (RTX 20xx en adelante)
+    return max(1, min(4, bs)), half
+
+
 def separate(mix, cb=None):
     import torch
     import demucs.apply as dapply
@@ -75,12 +135,23 @@ def separate(mix, cb=None):
                     cb(i / n)
                 yield f
 
+    bs, half = _gpu_plan()
     orig = dapply.tqdm
     dapply.tqdm = type("T", (), {"tqdm": _Prog})
     try:
-        with torch.no_grad():
-            out = dapply.apply_model(model, x, device=_device(), shifts=1, split=True,
-                                     overlap=0.25, progress=True)[0]
+        while True:
+            pool = _BatchPool(bs, half) if (bs > 1 or half) else None
+            try:
+                with torch.no_grad():
+                    out = dapply.apply_model(model, x, device=_device(), shifts=1, split=True,
+                                             overlap=0.25, progress=True, pool=pool)[0]
+                break
+            except torch.cuda.OutOfMemoryError:   # poca memoria de video libre: lotes más chicos
+                torch.cuda.empty_cache()
+                if bs == 1 and not half:
+                    raise RuntimeError("La tarjeta de video se quedó sin memoria. Cierra otros programas que la usen "
+                                       "(juegos, editores de video) y vuelve a intentar.")
+                bs, half = (bs // 2, half) if bs > 1 else (1, False)
     finally:
         dapply.tqdm = orig
         if torch.cuda.is_available():
@@ -502,24 +573,27 @@ def analyze(path, cb=lambda p, m: None):
 
     cb(0.02, "Decodificando audio…")
     mix = decode(path)
-    with _gpu_lock:
-        cb(0.05, "Separando stems (voz, batería, bajo, otros)…")
-        stems = separate(mix, lambda f: cb(0.05 + 0.7 * f, "Separando stems (voz, batería, bajo, otros)…"))
-        cb(0.76, "Detectando beats y compases…")
-        beats, downbeats = detect_beats(mix)
-    cb(0.82, "Detectando tonalidad…")
-    ch = music.chroma(_harmonic(stems))
-    key = music.detect_key(ch)
-    cb(0.88, "Guardando…")
-    base = fit_grid(beats, downbeats)
-    with ThreadPoolExecutor(5) as ex:
-        futs = {k: ex.submit(_write_scaled, d / f"{k}.flac", v) for k, v in stems.items()}
-        ex.submit(sf.write, str(d / "mix.flac"), np.clip(mix, -1, 1).T, SR,
-                  subtype="PCM_16", compression_level=0.0).result()
+    # La GPU separa; después, mientras la GPU detecta los beats, el procesador ya calcula la tonalidad,
+    # comprime los stems a FLAC y dibuja las ondas (en paralelo, no uno tras otro).
+    with ThreadPoolExecutor(6) as ex:
+        fmix = ex.submit(sf.write, str(d / "mix.flac"), np.clip(mix, -1, 1).T, SR, subtype="PCM_16", compression_level=0.0)
+        fpk_mix = ex.submit(lambda: {"mix": peaks(mix).tolist(), **{k: v.tolist() for k, v in band_peaks(mix).items()}})
+        with _gpu_lock:
+            cb(0.05, "Separando stems (voz, batería, bajo, otros)…")
+            stems = separate(mix, lambda f: cb(0.05 + 0.75 * f, "Separando stems (voz, batería, bajo, otros)…"))
+            fch = ex.submit(lambda: music.chroma(_harmonic(stems)))
+            futs = {k: ex.submit(_write_scaled, d / f"{k}.flac", v) for k, v in stems.items()}
+            fpk = ex.submit(lambda: {k: peaks(v).tolist() for k, v in stems.items()})
+            cb(0.81, "Detectando beats y compases…")
+            beats, downbeats = detect_beats(mix)
+        cb(0.86, "Detectando tonalidad y guardando…")
+        base = fit_grid(beats, downbeats)
+        ch = fch.result()
+        key = music.detect_key(ch)
         scales = {k: f.result() for k, f in futs.items()}
+        fmix.result()
+        pk = {**fpk_mix.result(), **fpk.result()}
     np.save(d / "chroma.npy", ch.astype(np.float16))
-    pk = {"mix": peaks(mix).tolist(), **{k: peaks(v).tolist() for k, v in stems.items()},
-          **{k: v.tolist() for k, v in band_peaks(mix).items()}}
     (d / "peaks.json").write_text(json.dumps(pk), encoding="utf-8")
     meta = {"version": CACHE_VERSION, "path": str(path.resolve()), "size": path.stat().st_size, "duration": mix.shape[1] / SR,
             "tags": read_tags(path), "beats": beats.tolist(), "downbeats": downbeats.tolist(),
