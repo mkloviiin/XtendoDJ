@@ -299,8 +299,10 @@ function layout() {
   const p = S.proj, tm = tempoMap(p), st = sectionStarts(p), items = [];
   for (const { b, role: r, index: i, start, len, prevEnd, prevLen } of placeBlocks(p)) {
     const other = b.tid !== S.mainTid ? ` · ${shortTitle(b.tid)}` : '';
+    const pk = pickupOf(b, r, start);
     items.push({
       kind: 'main', list: r, index: i, key: `${r}:${i}`, t0: tm.time(start), t1: tm.time(start + len), color: ROLE_COLOR[r], reps: b.repeat,
+      lead: pk?.on ? tm.time(start) - tm.time(Math.max(0, start - Math.min(4, pk.beats))) : 0,
       draggable: true, resizable: { left: b.kind !== 'repeat', right: true }, prevEnd, prevLen,
       label: b.kind === 'repeat' ? `${REPEAT_NAME[b.direction] || 'Repetición'}` : (b.label || ROLE_NAME[r]) + (b.repeat > 1 ? ` ×${b.repeat}` : '') + (b.end && b.end !== 'none' ? ` · ${(ENDS.find(e => e[0] === b.end) || [, ''])[1].toLowerCase()}` : ''),
       sub: b.kind === 'repeat' ? repeatSub(b) + ovSub(b) : stemsShort(b.stems) + other + (b.tempo_to ? ` → ${b.tempo_to} BPM` : '') + (b.filter && b.filter !== 'none' ? ' · filtro' : '')
@@ -375,7 +377,40 @@ function newRepeatBlock(dir, sec = 'intro', extra = {}) {
     fade: 'none', filter: 'none', end: 'none', gain_db: 0, semis: 0, tempo_to: null, space: 'none', space_amt: 0.5, overlap: 0,
     label: REPEAT_NAME[dir], ...extra };
 }
-const repeatSub = b => (b.src === 'sample' ? `golpe de ${packName(b.path)}` : `golpe de ${shortTitle(b.tid)} c.${+(b.bar + 1).toFixed(2)}`);
+const repeatSub = b => (b.src === 'sample' ? `golpe de ${packName(b.path)}`
+  : `${(b.hit ?? 0.5) > 1 ? 'fragmento' : 'golpe'} de ${shortTitle(b.tid)} c.${+(b.bar + 1).toFixed(2)}`);
+// largo del fragmento que se repite (en beats); si se tomó de una selección de la onda, aparece también ese largo
+const HITS = [[4, '1 compás'], [2, '2 beats'], [1, '1 beat'], [0.5, '1/2 beat'], [0.25, '1/4 beat'], [0.125, '1/8 beat']];
+function hitOpts(v, song) {
+  v = +v || 0.5;
+  const base = song ? HITS : HITS.slice(2);
+  const list = base.some(([h]) => Math.abs(h - v) < 1e-3) ? base : [...base, [v, `${fmtB(v / 4)} c. (selección)`]].sort((a, b) => b[0] - a[0]);
+  return list.map(([h, l]) => `<option value="${h}" ${Math.abs(h - v) < 1e-3 ? 'selected' : ''}>${l}</option>`).join('');
+}
+const HIT_TIP = 'Cuánto dura el fragmento que se repite. Más corto = solo la primera nota. Para elegirlo a mano, selecciónalo en la onda de arriba y presiona Usar selección.';
+// toma el fragmento seleccionado en la onda (inicio y largo) para una repetición
+function fragmentFromSel(o) {
+  const s = srcView.sel; if (!s) { toast('Primero selecciona en la onda el fragmento que quieres repetir'); return false; }
+  const beats = (s.b - s.a) * 4;
+  Object.assign(o, { tid: S.srcTid, bar: s.a, hit: clamp(Math.round(beats * 1000) / 1000, 0.0625, 16) });
+  toast(beats > 16 ? 'El fragmento puede durar hasta 4 compases: se usa el comienzo de la selección'
+    : `Se repite el fragmento de ${fmtB(s.b - s.a)} c. desde el compás ${fmtB(s.a + 1)}`);
+  return true;
+}
+// marca en la onda el fragmento que se repite (al pasar el mouse por su tarjeta)
+function markFragment(el, o) {
+  el.addEventListener('mouseenter', () => {
+    if (o.src === 'sample' || o.tid !== S.srcTid) return;
+    srcView.marks.push({ a: o.bar, b: o.bar + (o.hit ?? 0.5) / 4, color: '#ffffff', fill: true, hover: true }); srcView.draw();
+  });
+  el.addEventListener('mouseleave', () => { srcView.marks = srcView.marks.filter(m => !m.hover); srcView.draw(); });
+}
+// Compás 0: lo que suena antes del compás 1 de la canción. Devuelve {beats, on} si aplica a este bloque.
+function pickupOf(b, role, start) {
+  const t = T(b.tid), pk = t?.info.suggest.pickup;
+  if (role !== 'song' || b.kind === 'repeat' || !pk || t.info.grid.first_bar !== -1 || Math.abs(b.start) > 1e-6 || start < 4) return null;
+  return { beats: pk.beats, on: b.pickup ?? pk.auto };
+}
 
 const FILL_VOICE = { kick: 'kick', snare: 'snare', dembow: 'snare' };   // el sonido principal de cada remate
 const VOICE_RX = { kick: /\bkick|bombo/i, snare: /\bsnare|\bcaja|\bclap/i };
@@ -500,6 +535,8 @@ function blockCard(list, i, b) {
   const hasSpace = b.space && b.space !== 'none';
   const first = placeBlocks(S.proj)[0];
   const canOverlap = !isLayer && !(first && first.role === list && first.index === i);
+  const placed = isLayer ? null : placeBlocks(S.proj).find(x => x.role === list && x.index === i);
+  const pk = placed && pickupOf(b, list, placed.start);
   const advanced = (b.filter && b.filter !== 'none') || (b.end && b.end !== 'none') || b.gain_db || b.semis || b.tempo_to || hasSpace || b.overlap;
   el.innerHTML = `
     <div class="row">
@@ -521,6 +558,7 @@ function blockCard(list, i, b) {
       ${STEMS.map(([k, l, c]) => `<button class="stem ${b.stems[k] ? 'on' : ''}" data-k="${k}" style="--c:${c}">${l}</button>`).join('')}
       <select class="b-fade">${opt(FADES, b.fade || 'none')}</select>
       <button class="btn ghost small usesel" title="Tomar los compases seleccionados en la onda">Usar selección</button>
+      ${pk ? `<label class="check" title="La canción tiene ${fmtB(pk.beats)} beats de sonido antes del compás 1 (en el compás 0). Marcado, ese sonido entra encima del final del bloque anterior, como una entrada de voz. Desmarcado, la canción parte justo en el compás 1."><input type="checkbox" class="b-pickup" ${pk.on ? 'checked' : ''}> Compás 0 encima de lo anterior</label>` : ''}
     </div>
     <details ${advanced ? 'open' : ''}><summary>Efectos y tono</summary>
       <div class="row flow">
@@ -555,6 +593,7 @@ function blockCard(list, i, b) {
   num('.b-tempo', v => b.tempo_to = v || null);
   num('.b-ov', v => b.overlap = Math.max(0, v)); num('.b-gap', v => b.overlap = -clamp(v, 0, MAX_GAP));
   on('.b-fade', 'change', e => { b.fade = e.target.value; changed(); });
+  on('.b-pickup', 'change', e => { b.pickup = e.target.checked; changed(); });
   bindFilter(el, b);
   on('.b-end', 'change', e => { b.end = e.target.value; changed(); });
   on('.b-space', 'change', e => { b.space = e.target.value; changed(); });
@@ -610,10 +649,11 @@ function repeatBlockCard(list, i, b) {
       ? `<select class="r-path" title="Sonido que se repite">${opt(S.fxAll.map(x => [x.path, x.name]), b.path)}</select>`
       : `<select class="r-tid">${opt(Object.keys(S.tracks).map(t => [t, shortTitle(t)]), b.tid)}</select>
          <span>compás <input class="f-bar r-bar" type="number" step="0.01" value="${+(b.bar + 1).toFixed(2)}" title="Dónde empieza el golpe que se repite"></span>
-         <button class="btn ghost small usecur" title="Haz clic en la onda justo sobre la nota y presiona aquí">Desde el cursor</button>`}
+         <button class="btn ghost small usecur" title="Haz clic en la onda justo sobre la nota y presiona aquí">Desde el cursor</button>
+         <button class="btn ghost small usesel" title="Selecciona en la onda el fragmento que quieres repetir y presiona aquí">Usar selección</button>`}
     </div>
     <div class="row">
-      <span>Golpe <select class="r-hit" title="Cuánto dura el sonido que se repite: más corto = solo la primera nota">${opt([[1, '1 beat'], [0.5, '1/2 beat'], [0.25, '1/4 beat'], [0.125, '1/8 beat']], b.hit ?? 0.5)}</select></span>
+      <span>${b.src === 'sample' ? 'Golpe' : 'Fragmento'} <select class="r-hit" title="${HIT_TIP}">${hitOpts(b.hit ?? 0.5, b.src !== 'sample')}</select></span>
       ${b.src === 'sample' ? '' : `<label class="check"><input type="checkbox" class="r-snap" ${b.snap !== false ? 'checked' : ''}> Ajustar al golpe</label>
       ${STEMS.map(([k, l, c]) => `<button class="stem ${b.stems[k] ? 'on' : ''}" data-k="${k}" style="--c:${c}">${l}</button>`).join('')}`}
     </div>
@@ -660,6 +700,8 @@ function repeatBlockCard(list, i, b) {
     Object.assign(b, { tid: S.srcTid, bar: (t - g.g0) / g.bar }); changed();
     toast(`Golpe desde ${fmtTime(t)}${b.snap !== false ? ' (se ajusta al inicio exacto del sonido)' : ''}`);
   });
+  on('.usesel', 'click', () => { if (fragmentFromSel(b)) changed(); });
+  markFragment(el, b);
   $$('.stem', el).forEach(btn => btn.onclick = () => { b.stems[btn.dataset.k] = b.stems[btn.dataset.k] ? 0 : 1; changed(); });
   on('.up', 'click', () => { if (i > 0) { [lst[i - 1], lst[i]] = [lst[i], lst[i - 1]]; S.selected = null; changed(); } });
   on('.down', 'click', () => { if (i < lst.length - 1) { [lst[i + 1], lst[i]] = [lst[i], lst[i + 1]]; S.selected = null; changed(); } });
@@ -716,10 +758,10 @@ function fxCard(i, f) {
       : `<select class="f-tid">${opt(Object.keys(S.tracks).map(t => [t, shortTitle(t)]), f.tid)}</select>
          <span>compás <input class="f-bar" type="number" step="0.01" value="${+(f.bar + 1).toFixed(2)}" title="Dónde empieza el golpe que se repite (admite decimales)"></span>
          <button class="btn ghost small usecur" title="Haz clic en la onda justo sobre la nota y presiona aquí">Desde el cursor</button>
-         <button class="btn ghost small usesel" title="Usar el inicio de la selección de la onda">Usar selección</button>`}
+         <button class="btn ghost small usesel" title="Selecciona en la onda el fragmento que quieres repetir y presiona aquí">Usar selección</button>`}
     </div>
     <div class="row">
-      <span>Golpe <select class="f-hit" title="Cuánto dura el sonido que se repite: más corto = solo la primera nota">${opt([[1, '1 beat'], [0.5, '1/2 beat'], [0.25, '1/4 beat'], [0.125, '1/8 beat']], f.hit ?? 1)}</select></span>
+      <span>${f.src === 'sample' ? 'Golpe' : 'Fragmento'} <select class="f-hit" title="${HIT_TIP}">${hitOpts(f.hit ?? 1, f.src !== 'sample')}</select></span>
       ${f.src === 'sample' ? '' : `<label class="check"><input type="checkbox" class="f-snap" ${f.snap !== false ? 'checked' : ''}> Ajustar al golpe</label>
       ${STEMS.map(([k, l, c]) => `<button class="stem ${f.stems?.[k] ? 'on' : ''}" data-k="${k}" style="--c:${c}">${l}</button>`).join('')}`}
     </div>` : ''}
@@ -784,10 +826,8 @@ function fxCard(i, f) {
     const pth = $('.f-path', el); if (pth) pth.onchange = e => { f.path = e.target.value; changed(); };
     const tsel = $('.f-tid', el); if (tsel) tsel.onchange = e => { f.tid = e.target.value; f.bar = 0; changed(); };
     $$('.stem', el).forEach(btn => btn.onclick = () => { f.stems = { ...(f.stems || ALL) }; f.stems[btn.dataset.k] = f.stems[btn.dataset.k] ? 0 : 1; changed(); });
-    const us = $('.usesel', el); if (us) us.onclick = () => {
-      const s = srcView.sel; if (!s) return toast('Primero selecciona un compás en la onda');
-      Object.assign(f, { tid: S.srcTid, bar: s.a }); changed();
-    };
+    const us = $('.usesel', el); if (us) us.onclick = () => { if (fragmentFromSel(f)) changed(); };
+    markFragment(el, f);
     const uc = $('.usecur', el); if (uc) uc.onclick = () => {
       const g = T(S.srcTid).info.grid, t = player.isPlaying('src') ? player.time() : S.cursor;
       Object.assign(f, { tid: S.srcTid, bar: (t - g.g0) / g.bar }); changed();
@@ -1500,8 +1540,26 @@ async function startProject(tid, my = LOAD.seq) {
   let proj = null;
   const gk = (g => `${g.bpm.toFixed(4)}:${g.g0.toFixed(4)}`)(tracks[tid].info.grid);
   if (saved && saved.gridKey === gk) {
-    for (const t of saved.tids || []) if (t !== tid) { try { tracks[t] = await fetchTrackData(t); } catch { } if (stale(my)) return; }
+    const remap = {};
+    for (const t of saved.tids || []) if (t !== tid) {
+      try { tracks[t] = await fetchTrackData(t); } catch {
+        // su análisis se borró para ahorrar espacio: se vuelve a analizar (sin esto, sus capas se perderían)
+        const src = await api.get(`/api/track/${t}/source`).catch(() => null);
+        if (stale(my)) return;
+        if (src) {
+          try {
+            const t2 = await analyzePath(src.path, src.name, my);
+            if (stale(my)) return;
+            if (t2) { tracks[t2] = await fetchTrackData(t2); if (t2 !== t) remap[t] = t2; }
+          } catch (e) { toast(`No pude volver a analizar «${src.name}»: ${e.message}`, true); }
+        }
+      }
+      if (stale(my)) return;
+    }
     proj = saved.proj;
+    if (Object.keys(remap).length) {
+      for (const l of ['intro', 'song', 'outro', 'layers', 'fx']) for (const x of proj[l] || []) if (remap[x.tid]) x.tid = remap[x.tid];
+    }
   }
   if (!proj) proj = await api.postJSON(`/api/track/${tid}/template`, { template: S.config.default_template });
   const moved = await relinkSounds(proj);

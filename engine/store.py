@@ -2,7 +2,10 @@
 import hashlib
 import json
 import math
+import os
+import shutil
 import threading
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,8 +19,11 @@ from .dsp import STEMS, band_peaks, peaks
 
 CACHE_VERSION = 1
 ROOT = Path(__file__).resolve().parent.parent
-CACHE = ROOT / "cache"
+CACHE = Path(os.environ.get("XTENDODJ_CACHE") or ROOT / "cache")   # (otra carpeta: para pruebas)
 MAX_TRACKS = 4
+# Cada análisis guarda los 4 stems en FLAC (sin pérdida). La mezcla no se guarda: se vuelve a leer del archivo
+# original al abrir la canción (es el mismo audio; las cachés anteriores pueden traer mix.flac).
+FLAC_LEVEL = 0.625   # nivel 5 de FLAC: ~15 % más chico que el 0 y se comprime mientras la GPU detecta los beats
 
 _gpu_lock = threading.Lock()
 _models = {}
@@ -413,6 +419,23 @@ class Track:
         bc = music.bar_chroma(self.chroma, g, g["first_bar"], g["n_bars"])
         self.suggest["hook"] = music.find_hook(self.features, bc, g)
         self.sections = music.sections(self.features, bc, g, self.suggest["hook"])
+        self.suggest["pickup"] = self.pickup()
+
+    def pickup(self):
+        """Lo que suena antes del compás 1 (en el compás 0): cuántos beats dura. Si es una entrada corta
+        (hasta 2 beats, un "yeah" o una anacrusa de la voz), por defecto suena encima del final del bloque
+        anterior; si es más largo es música de verdad y por defecto no suena (la canción parte en el 1)."""
+        g = self.grid
+        n0 = int(g["g0"] * SR)
+        if g["first_bar"] != -1 or n0 < 256:
+            return None
+        x = np.abs(self.get("mix", 0, n0)).max(axis=0)
+        ref = np.abs(self.get("mix", n0, min(self.n, n0 + int(4 * g["bar"] * SR)))).max(initial=0.0)
+        loud = np.flatnonzero(x > max(0.01, 0.1 * ref))
+        if not len(loud):
+            return None
+        beats = (n0 - loud[0]) / SR / g["beat"]
+        return {"beats": round(float(beats), 3), "auto": bool(beats <= 2.0)}
 
     def set_overrides(self, overrides):
         self.meta["overrides"] = overrides
@@ -501,8 +524,22 @@ _tracks_lock = threading.Lock()
 
 def _write_scaled(path, x):
     scale = max(1.0, float(np.abs(x).max()))
-    sf.write(str(path), (x / scale).T, SR, subtype="PCM_16", compression_level=0.0)
+    sf.write(str(path), (x / scale).T, SR, subtype="PCM_16", compression_level=FLAC_LEVEL)
     return scale
+
+
+def _to16(x):
+    """Audio float [-1, 1] a int16, igual que al guardarlo en un FLAC de 16 bits (±1 bit)."""
+    return np.ascontiguousarray(np.clip(np.round(x * 32768.0), -32768, 32767).astype(np.int16))
+
+
+def _mix_from_source(meta):
+    """La mezcla de una canción ya analizada, leída de su archivo original."""
+    src = Path(meta["path"])
+    if not src.exists() or ("size" in meta and src.stat().st_size != meta["size"]):
+        raise RuntimeError(f"No encuentro el archivo original de «{src.stem}» (estaba en {src.parent}). "
+                           "Si lo moviste o le cambiaste el nombre, ábrelo desde su carpeta nueva.")
+    return _to16(decode(src))
 
 
 def _harmonic(stems):
@@ -563,20 +600,30 @@ def analyze(path, cb=lambda p, m: None):
     tid = track_id(path)
     d = CACHE / tid
     if (d / "meta.json").exists():
+        touch(tid, force=True)
         cb(1.0, "Listo (desde caché)")
         return tid
     old = find_moved(path, tid)
     if old:
+        touch(old, force=True)
         cb(1.0, "Listo (la canción cambió de carpeta; se usa su análisis anterior)")
         return old
-    d.mkdir(parents=True, exist_ok=True)
+    tid = _from_gone(path, tid)   # su análisis se borró para ahorrar espacio: se rehace con el mismo id
+    d = CACHE / tid
+    _busy.add(tid)
+    try:
+        return _analyze(path, tid, d, cb)
+    finally:
+        _busy.discard(tid)
 
+
+def _analyze(path, tid, d, cb):
+    d.mkdir(parents=True, exist_ok=True)
     cb(0.02, "Decodificando audio…")
     mix = decode(path)
     # La GPU separa; después, mientras la GPU detecta los beats, el procesador ya calcula la tonalidad,
     # comprime los stems a FLAC y dibuja las ondas (en paralelo, no uno tras otro).
     with ThreadPoolExecutor(6) as ex:
-        fmix = ex.submit(sf.write, str(d / "mix.flac"), np.clip(mix, -1, 1).T, SR, subtype="PCM_16", compression_level=0.0)
         fpk_mix = ex.submit(lambda: {"mix": peaks(mix).tolist(), **{k: v.tolist() for k, v in band_peaks(mix).items()}})
         with _gpu_lock:
             cb(0.05, "Separando stems (voz, batería, bajo, otros)…")
@@ -591,7 +638,6 @@ def analyze(path, cb=lambda p, m: None):
         ch = fch.result()
         key = music.detect_key(ch)
         scales = {k: f.result() for k, f in futs.items()}
-        fmix.result()
         pk = {**fpk_mix.result(), **fpk.result()}
     np.save(d / "chroma.npy", ch.astype(np.float16))
     (d / "peaks.json").write_text(json.dumps(pk), encoding="utf-8")
@@ -599,10 +645,184 @@ def analyze(path, cb=lambda p, m: None):
             "tags": read_tags(path), "beats": beats.tolist(), "downbeats": downbeats.tolist(),
             "base_grid": base, "stem_scale": scales, "key": key, "overrides": {}}
     (d / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    touch(tid, force=True)
+    (d / ".v2").touch()   # formato nuevo: no hay que compactarlo
     cb(0.97, "Cargando…")
-    get(tid)
+    get(tid, mix16=_to16(mix))
     cb(1.0, "Listo")
     return tid
+
+
+# ---------------------------------------------------------------- espacio en disco
+GB = 2 ** 30
+GONE = CACHE / "gone.json"   # análisis borrados para ahorrar espacio: {id: {path, size}} (para rehacerlos con el mismo id)
+_busy = set()                # análisis en curso (no se borran)
+_touched = {}
+_clean_lock = threading.Lock()
+
+
+def _read_json(f, default):
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _write_json(f, data):
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    os.replace(tmp, f)
+
+
+def touch(tid, force=False):
+    """Anota que la canción se usó ahora (el archivo «used» de su análisis); la limpieza borra lo que no se usa."""
+    now = time.time()
+    if not force and now - _touched.get(tid, 0) < 600:
+        return
+    _touched[tid] = now
+    try:
+        (CACHE / tid / "used").touch()
+    except OSError:
+        pass
+
+
+def last_used(d):
+    try:
+        return (d / "used").stat().st_mtime
+    except OSError:   # cachés anteriores: lo último que se escribió (al analizarla o al cambiar su grilla)
+        return max((f.stat().st_mtime for f in d.iterdir()), default=0.0)
+
+
+def _entries():
+    out = []
+    for d in CACHE.iterdir():
+        m = d / "meta.json"
+        if not d.is_dir() or not m.exists():
+            continue
+        meta = _read_json(m, None)
+        if not meta:
+            continue
+        src = Path(meta.get("path", ""))
+        out.append({"d": d, "tid": d.name, "size": sum(f.stat().st_size for f in d.iterdir() if f.is_file()),
+                    "used": last_used(d), "path": str(src), "exists": src.is_file(), "meta": meta})
+    return out
+
+
+def _remove(e, gone):
+    if e["exists"]:   # se puede volver a analizar: se anota de qué archivo era
+        gone[e["tid"]] = {"path": e["path"], "size": e["meta"].get("size"), "deleted": time.time()}
+    _tracks.pop(e["tid"], None)
+    try:
+        (e["d"] / "meta.json").unlink()   # primero el meta: si algo no se puede borrar, queda como «sin analizar»
+    except OSError:
+        return False
+    shutil.rmtree(e["d"], ignore_errors=True)
+    return True
+
+
+def cleanup(max_gb=5.0, days=7.0, keep=(), keep_missing=()):
+    """Borra los análisis que no se abren hace más de `days` días y, si la caché sigue pasando de `max_gb`,
+    los que llevan más tiempo sin abrirse. Se vuelven a analizar solos al abrir la canción.
+    Nunca borra: lo que está abierto o analizándose, lo usado en la última hora, ni el análisis de una canción
+    cuyo archivo ya no existe (no se podría rehacer) mientras un proyecto guardado (`keep_missing`) la use;
+    sin proyecto, ese se borra al mes sin usarse. Devuelve un resumen."""
+    with _clean_lock:
+        now = time.time()
+        for d in CACHE.iterdir():   # análisis que quedaron a medias (se cortó la luz, se cerró la app)
+            if d.is_dir() and not (d / "meta.json").exists() and d.name not in _busy and now - d.stat().st_mtime > 86400:
+                shutil.rmtree(d, ignore_errors=True)
+        entries = _entries()
+        total = sum(e["size"] for e in entries)
+        protect = set(keep) | set(_tracks) | set(_busy)
+
+        def can(e):
+            if e["tid"] in protect or now - e["used"] < 3600:
+                return False
+            return e["exists"] or (e["tid"] not in set(keep_missing) and now - e["used"] > 30 * 86400)
+
+        gone, freed, n = _read_json(GONE, {}), 0, 0
+        expired = lambda e: not e["exists"] or (days and now - e["used"] > days * 86400)
+        old = [e for e in entries if can(e) and expired(e)]
+        rest = sorted((e for e in entries if not expired(e) and can(e)), key=lambda e: e["used"])   # el más viejo primero
+        for e in old:
+            if _remove(e, gone):
+                freed += e["size"]; n += 1
+        for e in rest:
+            if not max_gb or total - freed <= max_gb * GB:
+                break
+            if _remove(e, gone):
+                freed += e["size"]; n += 1
+        if n:
+            _write_json(GONE, gone)
+        return {"deleted": n, "freed": freed, "total": total - freed, "count": len(entries) - n}
+
+
+def _from_gone(path, tid):
+    """Si el análisis de esta canción se borró para ahorrar espacio, el nuevo usa el mismo id (así sus proyectos
+    guardados la siguen encontrando), aunque el archivo se haya movido después."""
+    gone = _read_json(GONE, {})
+    size, key = path.stat().st_size, str(path.resolve()).lower()
+    old = gone.pop(tid, None) and tid
+    if not old:
+        for t, g in gone.items():
+            gp = Path(g["path"])
+            if g.get("size") == size and (str(gp).lower() == key or (gp.name.lower() == path.name.lower() and not gp.exists())):
+                old = t
+                break
+        if old:
+            gone.pop(old)
+            moved = _read_json(MOVED, {})
+            moved[tid] = old
+            _write_json(MOVED, moved)
+    if old:
+        _write_json(GONE, gone)
+    return old or tid
+
+
+def gone_path(tid):
+    """Archivo de una canción cuyo análisis se borró (o None)."""
+    g = _read_json(GONE, {}).get(tid)
+    return g["path"] if g and Path(g["path"]).is_file() else None
+
+
+def compact_old(stop=lambda: False):
+    """Cachés de versiones anteriores: se quita mix.flac (si el archivo original da el mismo audio) y los stems se
+    vuelven a comprimir con más compresión (sin pérdida). Corre de a una canción, en segundo plano."""
+    saved = 0
+    for e in _entries():
+        d = e["d"]
+        if stop() or (d / ".v2").exists() or e["tid"] in _tracks or e["tid"] in _busy:
+            continue
+        used = e["used"]
+        try:
+            if (d / "mix.flac").exists() and e["exists"]:
+                a = _read16(d / "mix.flac")
+                b = _mix_from_source(e["meta"])
+                if a.shape == b.shape and int(np.abs(a.astype(np.int32) - b).max()) <= 1:
+                    saved += (d / "mix.flac").stat().st_size
+                    (d / "mix.flac").unlink()
+                del a, b
+            if (d / "mix.flac").exists():   # sin archivo original: se queda con su mezcla
+                continue
+            for k in STEMS:
+                f = d / f"{k}.flac"
+                x = _read16(f)
+                tmp = d / f"{k}.tmp.flac"
+                sf.write(str(tmp), x.T, SR, subtype="PCM_16", compression_level=FLAC_LEVEL)
+                if not np.array_equal(_read16(tmp), x):
+                    tmp.unlink(); raise RuntimeError("la copia no quedó idéntica")
+                saved += f.stat().st_size - tmp.stat().st_size
+                os.replace(tmp, f)
+            (d / ".v2").touch()
+        except Exception as ex:
+            print(f"  caché: no se pudo compactar {d.name}: {ex}")
+        finally:
+            for t in d.glob("*.tmp.flac"):
+                t.unlink(missing_ok=True)
+            u = d / "used"   # compactar no cuenta como usarla
+            u.touch()
+            os.utime(u, (used, used))
+    return saved
 
 
 def _trim():
@@ -614,10 +834,11 @@ def _read16(path):
     return np.ascontiguousarray(sf.read(str(path), dtype="int16")[0].T)
 
 
-def get(tid):
+def get(tid, mix16=None):
     with _tracks_lock:
         if tid in _tracks:
             _tracks.move_to_end(tid)
+            touch(tid)
             return _tracks[tid]
     d = CACHE / tid
     if not (d / "meta.json").exists():
@@ -625,7 +846,11 @@ def get(tid):
     meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))
     names = ["mix", *STEMS]
     with ThreadPoolExecutor(5) as ex:
-        sig = dict(zip(names, ex.map(lambda k: _read16(d / f"{k}.flac"), names)))
+        fmix = (None if mix16 is not None else
+                ex.submit(_read16, d / "mix.flac") if (d / "mix.flac").exists() else ex.submit(_mix_from_source, meta))
+        sig = dict(zip(STEMS, ex.map(lambda k: _read16(d / f"{k}.flac"), STEMS)))
+        sig["mix"] = mix16 if mix16 is not None else fmix.result()
+    touch(tid)
     scale = {k: (meta["stem_scale"][k] if k != "mix" else 1.0) / 32768.0 for k in names}
     # Cachés antiguas: completar cromagrama y tonalidad
     if not (d / "chroma.npy").exists() or "key" not in meta:

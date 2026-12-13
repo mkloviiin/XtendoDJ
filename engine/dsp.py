@@ -440,13 +440,16 @@ def _geom_intervals(span, d_end, d_start):
     return [d_end * q ** j for j in range(m)][::-1]
 
 
-def gen_repeat(hit, beat, span, direction="slow"):
+def gen_repeat(hit, beat, span, direction="slow", longest=None):
     """Repetición de un sonido corto que se frena (rápido → 1 beat) o acelera (1 beat → rápido).
+    Con un fragmento más largo que un beat (`longest`, en muestras), la repetición más lenta lo deja
+    sonar entero y las demás repiten su comienzo, cada vez más corto.
     El último intervalo termina exactamente al final (donde entra la canción)."""
+    slow = max(beat, float(longest or 0))
     if direction == "slow":
-        iv = _geom_intervals(span, beat, beat / 16)
+        iv = _geom_intervals(span, slow, beat / 16)
     else:
-        iv = _geom_intervals(span, beat / 16, beat)
+        iv = _geom_intervals(span, beat / 16, slow)
     n_out = int(round(span))
     out = np.zeros((2, n_out + 1), np.float32)
     pos, n = 0.0, len(iv)

@@ -264,6 +264,11 @@ export class Timeline {
     c.textBaseline = 'top';
     for (const it of this.items) {
       const r = this.rectOf(it);
+      if (it.lead > 0) {  // compás 0 de la canción: suena encima del final del bloque anterior
+        const xl = r.x0 - it.lead * this.pps;
+        c.fillStyle = it.color + '30'; c.fillRect(xl, r.y, r.x0 - xl, r.h);
+        c.strokeStyle = it.color; c.setLineDash([3, 3]); c.strokeRect(xl + .5, r.y + .5, r.x0 - xl - 1, r.h - 1); c.setLineDash([]);
+      }
       if (r.x1 < 0 || r.x0 > W) continue;
       const sel = this.selectedKey === it.key;
       // base sólida (la grilla no se ve a través del bloque) y encima el color de la sección

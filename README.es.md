@@ -158,6 +158,15 @@ libre, la app procesa hasta cuatro trozos a la vez, en media precisión en las t
 (RTX 20 en adelante), y usa lotes más chicos si la memoria se acaba. Mientras la GPU detecta los beats, el
 procesador ya calcula la tonalidad, comprime los stems y dibuja las ondas.
 
+Cada análisis guarda los cuatro stems en FLAC sin pérdida, unos 60 MB por canción. La mezcla completa no se
+guarda, porque es el mismo audio del archivo original, así que se vuelve a leer de ese archivo al abrir la
+canción. La caché se limpia sola. Se borra el análisis que no se abre hace 7 días, y si la caché aún pasa de
+5 GB, se borran primero los que llevan más tiempo sin usarse. Una canción borrada se vuelve a analizar al
+abrirla, unos 10 segundos con GPU, y conserva su proyecto guardado, también las canciones de un mashup. El
+análisis de una canción cuyo archivo ya no existe no se puede rehacer, así que se queda mientras un proyecto
+guardado la use. Las cachés de versiones anteriores se compactan en segundo plano la primera vez que se abre
+la app, sin perder nada.
+
 ---
 
 ## Requisitos
@@ -166,7 +175,7 @@ procesador ya calcula la tonalidad, comprime los stems y dibuja las ondas.
 - Python 3.12.
 - Se recomienda una GPU NVIDIA con 4 GB de VRAM o más. La separación de stems tarda unos 10 segundos por
   canción con una RTX 3050 y varios minutos con CPU.
-- Unos 4 GB de disco para dependencias y modelos, más unos 100 MB de caché por canción analizada.
+- Unos 4 GB de disco para dependencias y modelos, más hasta 5 GB de caché para las canciones analizadas.
 - Microsoft Edge WebView2, que viene con Windows 10 y 11. En otros sistemas la app se abre en un navegador
   moderno.
 
@@ -259,6 +268,12 @@ superior la vuelve a mostrar.
   en la canción, y "en la mezcla" es dónde empieza en el tema final. Si escribes otro compás de mezcla en un
   bloque principal, se mueve y queda solapado con el anterior o con un silencio después de él.
 - Haz doble clic en un bloque para editar su largo. Aparecen tiradores amarillos en sus bordes.
+- Muchas canciones tienen sonido antes del compás 1, que en la onda aparece como compás 0. Cuando la canción
+  parte en el compás 1 después de una intro, su tarjeta muestra "Compás 0 encima de lo anterior". Marcada, ese
+  sonido entra encima del final de la intro, lo que sirve para una entrada corta de voz, y la línea de tiempo
+  lo dibuja como un recuadro punteado delante de la canción. Desmarcada, la canción parte justo en el compás 1.
+  Viene marcada solo cuando el compás 0 tiene 2 beats de sonido o menos. Para que la canción parta en el
+  compás 0, pon 0 en su "Compás original".
 - Los campos de compás de las tarjetas admiten cuartos de compás, así 0.5 es medio compás y 0.25 es un beat.
 - Arrastra el borde derecho para alargarlo o acortarlo. En un loop que se repite, agrega o quita repeticiones.
 - Arrastra el borde izquierdo para recortar el inicio del fragmento. En las capas, el resto del fragmento se
@@ -308,9 +323,12 @@ conserva su lugar en ella aunque la intro se alargue.
 
 Las repeticiones que se frenan o aceleran son bloques de la intro. Se agregan con "+ Bloque" en la Intro,
 eligiendo como tipo "Repetición que se frena" o "Repetición que acelera". En su tarjeta puedes elegir el
-sonido exacto que se repite. Haz clic en la onda justo sobre la nota y presiona "Desde el cursor". "Golpe" define cuánto dura ese sonido, desde
-un beat hasta 1/8 de beat para quedarte solo con la primera nota, y "Ajustar al golpe" lleva la posición al
-inicio exacto del sonido.
+sonido exacto que se repite. Haz clic en la onda justo sobre la nota y presiona "Desde el cursor".
+"Fragmento" define cuánto dura ese sonido, desde un compás hasta 1/8 de beat para quedarte solo con la
+primera nota, y "Ajustar al golpe" lleva la posición al inicio exacto del sonido. Para elegir el fragmento a
+mano, selecciónalo en la onda (una palabra, una frase de la voz, hasta 4 compases) y presiona "Usar
+selección". La repetición más lenta hace sonar el fragmento entero y las demás repiten su comienzo, cada vez
+más corto. Al pasar el mouse por la tarjeta, el fragmento se marca en la onda.
 
 Las carpetas de efectos se detectan automáticamente. Se usa cualquier carpeta junto al proyecto cuyo nombre
 contenga "efecto", "fx" o "sample", y también se pueden definir en `settings.json`
@@ -401,9 +419,14 @@ Puedes crear un archivo `settings.json` junto a `server.py`.
   "default_outdir": "D:/Musica/Extended",
   "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"],
   "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ",
-  "fill_samples": {"kick": "D:/Samples/Kit/KICK (6).wav", "snare": "D:/Samples/Kit/SNARE (3).wav"}
+  "fill_samples": {"kick": "D:/Samples/Kit/KICK (6).wav", "snare": "D:/Samples/Kit/SNARE (3).wav"},
+  "cache_max_gb": 5,
+  "cache_days": 7
 }
 ```
+
+`cache_max_gb` y `cache_days` fijan los límites de la caché, 5 GB y 7 días por defecto. Con 0 se desactiva ese
+límite.
 
 `rekordbox_anlz` solo hace falta si rekordbox guarda sus archivos de análisis en otra carpeta que la de
 siempre. `fill_samples` define el bombo y la caja que usan los remates nuevos. Si no está, la app toma el
@@ -412,7 +435,7 @@ elijas en la tarjeta de un remate. Sin rekordbox instalado, la app usa su propia
 
 | Archivo o carpeta | Contenido |
 |---|---|
-| `cache/` | Stems y análisis de cada canción. Se puede borrar para liberar espacio. |
+| `cache/` | Stems y análisis de cada canción. Se limpia sola, y se puede borrar sin problema. |
 | `data/` | Proyectos, preferencias, datos propios de la ventana y el registro (`xtendodj.log`). |
 | `templates.json` | Plantillas guardadas por el usuario. |
 | `fills.json` | Redobles creados en el Studio. |

@@ -13,6 +13,7 @@ import traceback
 import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Dict, List, Literal, Optional, Union
 
@@ -39,7 +40,13 @@ DATA = Path(os.environ.get("XTENDODJ_DATA") or ROOT / "data")
 PORT = 8765
 SKIP_DIRS = {"App", "PioneerDJ", "rekordbox", ".venv", "cache", "uploads"}
 
-app = FastAPI(title="XtendoDJ")
+@asynccontextmanager
+async def lifespan(_app):
+    maintain_later(compact=True, delay=20)   # limpieza de la caché, un rato después de abrir (no compite con la primera carga)
+    yield
+
+
+app = FastAPI(title="XtendoDJ", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -88,9 +95,10 @@ class Block(BaseModel):
     direction: str = "slow"
     src: str = "song"
     bar: float = 0
-    hit: float = Field(1.0, gt=0, le=4)
+    hit: float = Field(1.0, gt=0, le=16)   # largo del fragmento que se repite, en beats
     snap: bool = True
     path: Optional[str] = None
+    pickup: Optional[bool] = None             # canción: que el compás 0 suene encima del bloque anterior (None = automático)
     curve: Optional[float] = Field(None, ge=0.0625, le=16)   # repetición: largo de la curva (si es mayor que el bloque, se corta)
     anchor: Optional[str] = None
     label: Optional[str] = None
@@ -120,7 +128,7 @@ class Fx(BaseModel):
     tid: Optional[str] = None
     bar: float = 0
     stems: Optional[Dict[str, float]] = None
-    hit: float = Field(1.0, gt=0, le=4)    # largo del golpe que se repite, en beats
+    hit: float = Field(1.0, gt=0, le=16)   # largo del fragmento que se repite, en beats
     snap: bool = True                      # ajustar al inicio exacto del golpe
     duck: bool = True                      # (antiguo) remate de bombo: cortar la batería
     duck_mode: Optional[str] = None        # remate de bombo: none | drums | drums_bass | all (qué se silencia)
@@ -212,6 +220,53 @@ def get_track(tid):
         return store.get(tid)
     except KeyError:
         raise HTTPException(404, "Canción no encontrada en caché. Vuelve a abrirla.")
+    except RuntimeError as e:   # su archivo original ya no está
+        raise HTTPException(404, str(e))
+
+
+# ---------------------------------------------------------------- espacio en disco
+_maint = threading.Lock()
+
+
+def saved_tids():
+    """Canciones que usan los proyectos guardados (la principal y las de los mashups)."""
+    out = set()
+    for k, v in _kv_items().items():
+        if k.startswith("xs:proj2:"):
+            out.add(k.split(":", 2)[2])
+            try:
+                out.update(json.loads(v).get("tids") or [])
+            except Exception:
+                pass
+    return out
+
+
+def maintain_cache(compact=False):
+    """Limpieza de la caché (settings.json: cache_max_gb, por defecto 5; cache_days, por defecto 7) y, al iniciar,
+    compactación de los análisis de versiones anteriores."""
+    if not _maint.acquire(blocking=False):
+        return
+    try:
+        cfg = settings()
+        r = store.cleanup(float(cfg.get("cache_max_gb", 5)), float(cfg.get("cache_days", 7)), keep_missing=saved_tids())
+        if r["deleted"]:
+            print(f"  caché: se borraron {r['deleted']} análisis sin usar ({r['freed'] / store.GB:.2f} GB); "
+                  f"quedan {r['count']} ({r['total'] / store.GB:.2f} GB)")
+        if compact:
+            saved = store.compact_old()
+            if saved:
+                print(f"  caché: análisis anteriores compactados, {saved / store.GB:.2f} GB menos")
+    except Exception:
+        traceback.print_exc()
+    finally:
+        _maint.release()
+
+
+def maintain_later(compact=False, delay=0.0):
+    t = threading.Timer(delay, maintain_cache, kwargs={"compact": compact})
+    t.daemon = True
+    t.start()
+
 
 
 def check_project(p: Project):
@@ -599,6 +654,7 @@ def analyze(req: PathReq):
             t = store.get(tid)
             rb = t.auto_rekordbox(settings().get("rekordbox_anlz"))
             jobs[jid].update(state="done", tid=tid, progress=1.0, rekordbox=rb_message(rb) if rb else None)
+            maintain_later()
         except Cancelled:
             jobs[jid].update(state="cancelled", message="Cancelado")
         except Exception as e:
@@ -697,9 +753,20 @@ def set_grid(tid: str, req: GridReq):
 @app.get("/api/track/{tid}/mix")
 def mix(tid: str):
     f = store.CACHE / tid / "mix.flac"
-    if not f.exists():
-        raise HTTPException(404)
-    return FileResponse(f, media_type="audio/flac")
+    if f.exists():   # cachés anteriores
+        return FileResponse(f, media_type="audio/flac")
+    buf = io.BytesIO()   # la mezcla (leída del archivo original) ya está en memoria
+    sf.write(buf, get_track(tid).sig["mix"].T, audio.SR, format="WAV", subtype="PCM_16")
+    return Response(buf.getvalue(), media_type="audio/wav")
+
+
+@app.get("/api/track/{tid}/source")
+def track_source(tid: str):
+    """Archivo de una canción cuyo análisis se borró para ahorrar espacio (para volver a analizarla)."""
+    p = store.gone_path(tid)
+    if not p:
+        raise HTTPException(404, "No sé de qué archivo era esa canción.")
+    return {"path": p, "name": Path(p).stem}
 
 
 @app.get("/api/keyshift")
@@ -916,6 +983,7 @@ def batch(req: BatchReq):
                 it["message"] = "Exportando…"
                 res = do_export(proj, req.format, req.outdir, req.suffix, req.xml, on_exists=req.on_exists)
                 it.update(state="done", message="Listo", out=res["path"])
+                maintain_later()
             except Exception as e:
                 traceback.print_exc()
                 it.update(state="error", message=str(getattr(e, "detail", e)))

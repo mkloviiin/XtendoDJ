@@ -150,6 +150,14 @@ to four pieces at a time, in half precision on cards with tensor cores (RTX 20 s
 down to smaller batches if memory runs out. While the GPU detects the beats, the processor already computes
 the key, compresses the stems and draws the waveforms.
 
+Each analysis keeps the four stems as lossless FLAC, about 60 MB per song. The full mix is not stored, since it
+is the same audio as the original file, so it is decoded again from that file when the song opens. The cache
+cleans itself. An analysis that has not been opened for 7 days is deleted, and if the cache still goes over
+5 GB the ones unused for longest go first. A deleted song is analyzed again when you open it, about 10 seconds
+on a GPU, and keeps its saved project, including the songs of a mashup. The analysis of a song whose file no
+longer exists cannot be redone, so it stays while a saved project uses it. Caches from earlier versions are
+compacted in the background the first time the app opens, losing nothing.
+
 rekordbox grids come from the `ANLZ0000.DAT` files rekordbox keeps for each analyzed track (the PQTZ beat
 grid tag, as documented by Deep Symmetry). MP3 files with a LAME header are decoded about 51 ms later by
 rekordbox than by ffmpeg, which skips the encoder delay, so the app corrects that offset when it reads them.
@@ -164,7 +172,7 @@ and compensated in the XML.
 - Python 3.12.
 - An NVIDIA GPU with 4 GB of VRAM or more is recommended. Stem separation takes about 10 seconds per song
   on an RTX 3050 and several minutes on a CPU.
-- About 4 GB of disk space for dependencies and models, plus about 100 MB of cache per analyzed song.
+- About 4 GB of disk space for dependencies and models, plus up to 5 GB of cache for analyzed songs.
 - Microsoft Edge WebView2, which comes with Windows 10 and 11. On other systems the app opens in a modern
   browser.
 
@@ -256,6 +264,11 @@ shows it again.
   source song, and "en la mezcla" (in the mix) is where it starts in the final track. Typing a new mix bar on a
   main block moves it, so it overlaps the previous block or leaves silence after it.
 - Double-click a block to edit its length. Yellow handles appear on its edges.
+- Many songs have sound before bar 1, shown as bar 0 on the waveform. When the song starts at bar 1 after an
+  intro, the song card shows "Compás 0 encima de lo anterior" (bar 0 over the previous block). Checked, that
+  sound comes in over the end of the intro, which suits a short vocal entry, and the timeline draws it as a
+  dotted box in front of the song. Unchecked, the song starts exactly at bar 1. It is checked by default only
+  when bar 0 holds 2 beats of sound or less. To start the song at bar 0 instead, set its "Compás original" to 0.
 - Bar fields in the cards accept quarters of a bar, so 0.5 is half a bar and 0.25 is one beat.
 - Drag the right edge to lengthen or shorten it. On a loop that repeats, this adds or removes repetitions.
 - Drag the left edge to trim the start of a fragment. Layers keep the rest of the fragment in place.
@@ -301,9 +314,12 @@ final mix and mark where the sound starts (a drum fill card also shows the bar w
 
 The slow-down and speed-up repeats are intro blocks. Add them with "+ Bloque" in the Intro and pick
 "Repetición que se frena" or "Repetición que acelera" as the type. In the block card you can pick the exact
-sound that repeats. Click on the waveform right on the note and press "Desde el cursor" (from the cursor). "Golpe" (hit) sets how long that sound
-lasts, from one beat down to 1/8 of a beat to keep only the first note, and "Ajustar al golpe" (snap to hit)
-moves the position to the exact start of the sound.
+sound that repeats. Click on the waveform right on the note and press "Desde el cursor" (from the cursor).
+"Fragmento" (fragment) sets how long that sound lasts, from one bar down to 1/8 of a beat to keep only the
+first note, and "Ajustar al golpe" (snap to hit) moves the position to the exact start of the sound. To pick
+the fragment by hand, select it on the waveform (a word, a vocal phrase, up to 4 bars) and press "Usar
+selección" (use selection). The slowest repetition plays the whole fragment and the others repeat its
+beginning, shorter each time. Hovering over the card marks the fragment on the waveform.
 
 Effect folders are detected automatically. Any folder next to the project whose name contains "efecto", "fx"
 or "sample" is used, and you can also list folders in `settings.json` (see [Configuration](#configuration)).
@@ -391,9 +407,14 @@ You can create a `settings.json` file next to `server.py`.
   "default_outdir": "D:/Music/Extended",
   "fx_dirs": ["D:/Samples/FX", "D:/Samples/Drops"],
   "rekordbox_anlz": "D:/rekordbox/share/PIONEER/USBANLZ",
-  "fill_samples": {"kick": "D:/Samples/Kit/KICK (6).wav", "snare": "D:/Samples/Kit/SNARE (3).wav"}
+  "fill_samples": {"kick": "D:/Samples/Kit/KICK (6).wav", "snare": "D:/Samples/Kit/SNARE (3).wav"},
+  "cache_max_gb": 5,
+  "cache_days": 7
 }
 ```
+
+`cache_max_gb` and `cache_days` set the cache limits, 5 GB and 7 days by default. A value of 0 turns that
+limit off.
 
 `rekordbox_anlz` is only needed if rekordbox keeps its analysis files somewhere other than the default
 folder. `fill_samples` sets the kick and snare that new drum fills use. Without it, the app picks the first
@@ -402,7 +423,7 @@ in a fill card. Without rekordbox installed, the app simply uses its own beat de
 
 | File or folder | Contents |
 |---|---|
-| `cache/` | Stems and analysis for each song. Safe to delete to free up space. |
+| `cache/` | Stems and analysis for each song. It cleans itself, and it is safe to delete. |
 | `data/` | Projects, preferences, the window's own data and the log (`xtendodj.log`). |
 | `templates.json` | Templates saved by the user. |
 | `fills.json` | Drum fills created in the Studio. |

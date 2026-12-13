@@ -173,7 +173,7 @@ def _render_block(b, out_beat0, tm, quality, at_output_start, duck=None):
         # la curva puede ser más larga que el bloque: entonces suena solo su comienzo (se corta, no se acelera)
         curve = max(float(b.get("curve") or 0), float(b["bars"]))
         span = curve * 4 * bl
-        x = dsp.gen_repeat(repeat_hit(b, bl), bl, span, b.get("direction") or "slow")
+        x = dsp.gen_repeat(repeat_hit(b, bl), bl, span, b.get("direction") or "slow", fragment_len(b, bl))
         m = min(x.shape[1], buf.shape[1] - pre)
         buf[:, pre:pre + m] += x[:, :m]
         if span > core + 1:  # corte: desvanecido corto al final del bloque para que no haga «click»
@@ -309,6 +309,20 @@ def drum_sample(path, n):
     if k:
         x[:, -k:] *= np.linspace(1, 0, k, dtype=np.float32)
     return x
+
+
+def pickup_on(b, track):
+    """¿Suena el compás 0 de la canción encima del bloque anterior?"""
+    pk = track.suggest.get("pickup") if track.grid["first_bar"] == -1 else None
+    if not pk:
+        return False
+    on = b.get("pickup")
+    return bool(pk["auto"] if on is None else on)
+
+
+def fragment_len(f, beat_len):
+    """Largo (en muestras de salida) del fragmento de canción que se repite, si es más de un beat."""
+    return float(f.get("hit") or 1.0) * beat_len if f.get("src") != "sample" else None
 
 
 def repeat_hit(f, beat_len):
@@ -451,7 +465,7 @@ def _render_fx(f, starts, tm):
         bpm_end = tm.bpm[int(np.clip(np.floor(e_beat) - 1, 0, len(tm.bpm) - 1))] if e_beat > 0 else tm.bpm[0]
         beat_len = 60.0 / bpm_end * SR
         span = (tm.time(e_beat) - tm.time(a_beat)) * SR if a_beat >= 0 else nb * 60.0 / tm.bpm[0] * SR
-        x = dsp.gen_repeat(repeat_hit(f, beat_len), beat_len, span, f.get("direction") or "slow")
+        x = dsp.gen_repeat(repeat_hit(f, beat_len), beat_len, span, f.get("direction") or "slow", fragment_len(f, beat_len))
         pos = int(round(e_beat * 60.0 / tm.bpm[0] * SR)) if e_beat <= 0 else int(round(tm.sample(e_beat)))
         pos -= x.shape[1]
         align = "start"
@@ -509,11 +523,12 @@ def render(project, quality="fast", loop=False):
     for i, (b, pos, nb) in enumerate(placed):
         buf, off, extra = _render_block(b, pos, tm, quality, at_output_start=(pos == 0), duck=duck)
         pieces += [(off, buf), *extra]
-        # Anacrusa: si la canción arranca en el compás 1 y hay audio antes del primer beat
-        # (un "yeah", una entrada de voz), suena encima del final del bloque anterior.
+        # Compás 0 (anacrusa): si la canción arranca en el compás 1 y hay audio antes del primer beat
+        # (un "yeah", una entrada de voz), puede sonar encima del final del bloque anterior. Por defecto
+        # solo si es una entrada corta (ver Track.pickup); `pickup` en el bloque lo fuerza a sí o no.
         t = store.get(b["tid"])
         if (b["role"] == "song" and b.get("kind") != "repeat" and float(b["start"]) == 0 and pos >= 4
-                and b.get("pickup", True) and t.grid["first_bar"] == -1):
+                and pickup_on(b, t)):
             seg, O0 = _render_source(t, b["stems"], -1, 1, pos - 4, tm, float(b.get("semis") or 0), quality, 0, 0)
             k = min(H, seg.shape[1])
             if k:
